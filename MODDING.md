@@ -12,6 +12,10 @@ Versión 0.2.2, para HOOD 0.14.x (Godot 4.7.2).
 
 Log del loader: `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log`. Los errores de GDScript aparecen en `godot.log`, en la misma carpeta.
 
+## Mods clásicos (con su propio override.cfg)
+
+Los mods hechos para ir al lado de `HOOD.exe` con su propio `override.cfg` (WAF Core, por ejemplo) funcionan sin tocar nada: mete su carpeta, tal cual, en `HOOD\mods\`. El loader encuentra su `override.cfg`, lo revisa con Mod Guard, coloca sus archivos al lado de `HOOD.exe` (o en `user://` si carga desde ahí) mientras está activado y arranca sus autoloads como `/root/<Nombre>`. Al desactivarlo o borrarlo, retira esos archivos. Si haces un mod nuevo, mejor usa el formato con `mod.json`: tienes la API `hood`, traducciones y parches.
+
 ## Estructura de un mod
 
 ```
@@ -162,7 +166,25 @@ Si tu mod de verdad necesita algo de eso, decláralo en `"permissions"` de `mod.
 
 ## Multijugador
 
-El co-op de HOOD lo aloja un jugador. Los mods se ejecutan en cada PC por separado, así que **todos deben tener los mismos mods**. Compara la *fingerprint* que muestra la ventana MODS. Lo que solo puede hacer el host (spawnear vehículos, completar objetivos) se ignora en los clientes.
+El co-op de HOOD lo aloja un jugador y los mods se ejecutan en cada PC. Cuando alguien entra, el loader compara sus mods con los del host y avisa de lo que falta, sobra o es distinto. El host puede cambiar en MODS a "bloquear" para echar a quien no coincida. Lo que solo puede hacer el host (spawnear vehículos, completar objetivos) se ignora en los clientes.
+
+Si tu mod solo cambia la pantalla del propio jugador, pon `"multiplayer": "local"` en `mod.json` y no contará en la comparación.
+
+### `hood.net`
+
+```gdscript
+hood.net.is_online()  hood.net.is_host()  hood.net.my_id()  hood.net.peers()
+hood.net.on(mod.id, "canal", func(from_id, data): ...)       # recibir
+hood.net.send_to_host(mod.id, "canal", data)                 # cliente -> host
+hood.net.broadcast(mod.id, "canal", data)                    # host -> todos (con el loader)
+hood.net.send_to(peer_id, mod.id, "canal", data)
+hood.net.share(mod.id, "clave", valor)                       # valor del host para todos, también los que entran después
+hood.net.shared(mod.id, "clave", por_defecto)
+hood.net.on_shared(mod.id, func(clave, valor): ...)
+hood.net.host_has_mod("otro_mod")
+```
+
+Solo datos simples (números, textos, arrays, diccionarios, vectores…), como mucho 64 KB por mensaje. No hace saltar Mod Guard porque solo habla con el loader de los otros jugadores.
 
 ## Reglas
 

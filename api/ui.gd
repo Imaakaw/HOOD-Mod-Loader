@@ -37,6 +37,7 @@ func _init(api) -> void:
 	add_menu_button("MODS", func() -> void: toggle(MODS_WINDOW), "loader")
 	window(MODS_WINDOW, "Mods", _build_mods_window, {"width": 520})
 	on_node("MainMenu", _decorate_main_menu)
+	on_node("MainMenu", _maybe_whats_new)
 	on_node(HUD_SCRIPT, _decorate_hud)
 
 
@@ -314,6 +315,9 @@ func _build_mods_window(box: VBoxContainer, _w: Node) -> void:
 		for a in foreign:
 			list.add_child(text("  " + a, true))
 		list.add_child(rule())
+	if loader.net != null:
+		_multiplayer_block(list, loader.net)
+		list.add_child(rule())
 	if loader.mods.is_empty():
 		list.add_child(text("No mods installed. Put them in the mods folder.", true))
 	for m: Dictionary in loader.mods:
@@ -429,3 +433,103 @@ func _guard_block(card: VBoxContainer, m: Dictionary, es: bool) -> void:
 func _t(s: String) -> String:
 	return hood.loader.tr_text(s, false)
 
+
+# ------------------------------------------------------------- multiplayer status (MODS window)
+
+func _multiplayer_block(list: VBoxContainer, net) -> void:
+	var head := text_label("MULTIPLAYER", UIThemeLegacy.FONT_MD, UIThemeLegacy.ACCENT)
+	head.add_theme_font_override("font", UIThemeLegacy.font_title())
+	list.add_child(head)
+	if not net.is_online():
+		list.add_child(text("Not in a co-op session. When players join, their mods are compared with yours.", true))
+	elif net.multiplayer.is_server():
+		list.add_child(text(_t("You are the host. Players with HOOD Mod Loader: %d") % net.loader_peers.size()))
+		for id in net.peer_diffs:
+			var d: Dictionary = net.peer_diffs[id]
+			var who := String(Net.peer_name(int(id)))
+			if net.diff_is_empty(d):
+				list.add_child(text_label("  [OK] %s: %s" % [who, _t("same mods")], UIThemeLegacy.FONT_MD, GUARD_OK))
+			else:
+				list.add_child(text_label("  [!] %s: %s" % [who, net.diff_text(d, _t)], UIThemeLegacy.FONT_MD, GUARD_WARN))
+		for id in net.no_loader_peers:
+			list.add_child(text_label("  [!] %s: %s" % [String(Net.peer_name(int(id))), _t("no HOOD Mod Loader")],
+				UIThemeLegacy.FONT_MD, GUARD_WARN))
+	elif net.host_without_loader:
+		list.add_child(text_label(_t("The host doesn't use HOOD Mod Loader: your mods only work on your side."),
+			UIThemeLegacy.FONT_MD, GUARD_WARN))
+	elif net.host_info.is_empty():
+		list.add_child(text("Waiting for the host...", true))
+	else:
+		list.add_child(text(_t("Connected to a host with HOOD Mod Loader %s.") % String(net.host_info.get("loader", "?"))))
+		if net.diff_is_empty(net.last_diff):
+			list.add_child(text_label("[OK] " + _t("Same mods as the host."), UIThemeLegacy.FONT_MD, GUARD_OK))
+		else:
+			list.add_child(text_label("[!] " + _t("Your mods differ from the host's: %s") % net.diff_text(net.last_diff, _t),
+				UIThemeLegacy.FONT_MD, GUARD_WARN))
+	var mode := button("", func() -> void: pass, UIThemeLegacy.FONT_MD)
+	var paint := func() -> void:
+		mode.text = _t("PLAYERS WITH DIFFERENT MODS: BLOCK" if net.block_mismatch else "PLAYERS WITH DIFFERENT MODS: WARN")
+	paint.call()
+	mode.pressed.connect(func() -> void:
+		net.set_block_mismatch(not net.block_mismatch)
+		paint.call())
+	list.add_child(mode)
+
+
+# ------------------------------------------------------------- update notice (once, after an update)
+
+const WHATS_NEW_WINDOW := &"hood_whats_new"
+var _whats_new_checked := false
+
+
+func _maybe_whats_new(_menu: Node) -> void:
+	if _whats_new_checked:
+		return
+	_whats_new_checked = true
+	var report: Dictionary = hood.loader.update_report()
+	if report.is_empty():
+		return
+	# The menu exists before the game's intro starts, and the loader splash waits for SPACE: show the notice only
+	# once the screen has been clear of both for a moment (and never before the intro had a chance to start).
+	var tree: SceneTree = hood.get_tree()
+	var clear_for := 0.0
+	var waited := 0.0
+	while waited < 600.0 and (waited < 3.0 or clear_for < 1.0):
+		await tree.create_timer(0.25, true).timeout
+		waited += 0.25
+		var busy: bool = _loading_screen_up(tree) or tree.root.find_child("BootIntro", true, false) != null 			or tree.root.find_child("HoodModLoaderSplash", true, false) != null
+		clear_for = 0.0 if busy else clear_for + 0.25
+	window(WHATS_NEW_WINDOW, "What's new", _build_whats_new.bind(report), {"width": 560})
+	open(WHATS_NEW_WINDOW)
+	hood.loader.mark_versions_seen()
+
+
+func _build_whats_new(box: VBoxContainer, _w: Node, report: Dictionary) -> void:
+	var from := String(report.get("loader_from", ""))
+	var to := String(report.get("loader_to", ""))
+	if from == "" and not report.get("notes", []).is_empty():
+		box.add_child(title(_t("HOOD Mod Loader %s is installed.") % to))
+	elif from != "" and from != to:
+		box.add_child(title(_t("HOOD Mod Loader was updated: %s → %s") % [from, to]))
+	for line in report.get("notes", []):
+		box.add_child(text("  • " + String(line)))
+	if not report.get("mods_updated", []).is_empty():
+		box.add_child(rule())
+		box.add_child(text_label(_t("Mods updated:"), UIThemeLegacy.FONT_MD, UIThemeLegacy.ACCENT))
+		for line in report["mods_updated"]:
+			box.add_child(text("  • " + String(line)))
+	if not report.get("mods_new", []).is_empty():
+		box.add_child(rule())
+		box.add_child(text_label(_t("New mods:"), UIThemeLegacy.FONT_MD, UIThemeLegacy.ACCENT))
+		for line in report["mods_new"]:
+			box.add_child(text("  • " + String(line)))
+
+
+## The game's loading screen covers the menu while the city loads after the intro.
+func _loading_screen_up(tree: SceneTree) -> bool:
+	for n in tree.root.find_children("*", "LoadingScreen", true, false):
+		if n is CanvasItem and (n as CanvasItem).is_visible_in_tree():
+			return true
+		if n.has_method("is_active") and bool(n.call("is_active")):
+			return true
+	return false

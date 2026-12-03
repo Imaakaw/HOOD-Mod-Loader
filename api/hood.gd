@@ -9,6 +9,7 @@ extends Node
 ##   hood.jobs      job templates
 ##   hood.weapons   guns with their own model + animations (first and third person)
 ##   hood.assets    load .fbx / .glb / .png from your mod folder at runtime
+##   hood.net       multiplayer: messages between players' mods, values the host shares
 ##   hood.ui        edit any game interface (menu, HUD, windows), native menu buttons and windows
 ##
 ## Plus: hood.autoload("GameState"), hood.player(), hood.log_info(), hood.extend_script(), and the
@@ -29,6 +30,7 @@ var jobs
 var ui
 var assets
 var weapons
+var net
 var _keep: Array = []
 
 
@@ -45,6 +47,7 @@ func _init(core) -> void:
 	ui = preload("res://hood_modloader/api/ui.gd").new(self)
 	assets = preload("res://hood_modloader/api/assets.gd").new(self)
 	weapons = preload("res://hood_modloader/api/weapons.gd").new(self)
+	net = preload("res://hood_modloader/api/net.gd").new(self)
 
 
 func _ready() -> void:

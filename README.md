@@ -20,10 +20,12 @@ It never edits `HOOD.exe` or `HOOD.pck`. Everything happens in memory when the g
 ## Contents
 
 - [Install](#install)
+- [Classic mods: almost any HOOD mod works](#classic-mods-almost-any-hood-mod-works)
 - [Why this loader](#why-this-loader)
 - [Mod Guard: protection against malicious mods](#mod-guard-protection-against-malicious-mods)
 - [Making mods](#making-mods)
 - [Translations: 12 languages](#translations-12-languages)
+- [Multiplayer](#multiplayer)
 - [Multiplayer, compatibility and FAQ](#multiplayer-compatibility-and-faq)
 - [Open source: project layout and contributing](#open-source-project-layout-and-contributing)
 - [Español](#español)
@@ -39,7 +41,7 @@ No installer: you just copy files.
 3. Drag `override.cfg`, `hood_modloader` and `mods` from the zip into that folder, next to `HOOD.exe`.
 4. Start HOOD. The main menu now has a **MODS** button next to CREDITS.
 
-If Windows asks to replace an existing `override.cfg`, another script mod already uses one: add its lines under `[autoload]` in ours (they run outside Mod Guard, and the MODS window warns about them).
+Got a mod that comes with its own `override.cfg`? Don't copy that file: put the whole mod folder in `HOOD\mods\` (see [Classic mods](#classic-mods-almost-any-hood-mod-works)).
 
 **Installing mods:** put each mod folder (the one with a `mod.json`) in `HOOD\mods\`, then turn mods on or off in the **MODS** window. The two example mods ship turned off.
 
@@ -54,8 +56,24 @@ If Windows asks to replace an existing `override.cfg`, another script mod alread
 **Check your download:** compare the release's SHA-256 with the one published on the release page:
 
 ```powershell
-Get-FileHash .\HOOD_Mod_Loader_v0.5.0.zip -Algorithm SHA256
+Get-FileHash .\HOOD_Mod_Loader_v0.8.0.zip -Algorithm SHA256
 ```
+
+## Classic mods: almost any HOOD mod works
+
+Many HOOD mods are made to be copied next to `HOOD.exe` with their own `override.cfg` (for example **WAF Core**). Copied by hand, their `override.cfg` replaces ours, and two of them break each other.
+
+With the loader, **drop the mod's folder, as you downloaded it, into `HOOD\mods\`**. No `override.cfg` editing. The loader then:
+
+- **finds** the mod's `override.cfg`, even one or two folders down, and shows the mod in the MODS window as a classic mod;
+- **checks** the whole folder with Mod Guard, like any other mod;
+- **places** its files where its author expects them while it is on: next to `HOOD.exe`, or in the game's data folder for mods that load from `user://`;
+- **starts** the autoloads listed in its `override.cfg` itself (`/root/<Name>`), without touching the game's `override.cfg`;
+- **removes** those files again when you turn the mod off, when Mod Guard stops it, or when you delete its folder. It never overwrites a file it didn't place and never touches the game's or the loader's files.
+
+Tested with **WAF Core 1.0.2** (its menu starts and its compatibility files load). Mod Guard asks for your permission first, because WAF runs `reg.exe` and opens your browser for its Mod Bench page. Also tested with a mod laid out like Hood-Gib-Mod (scripts in `user://mods`).
+
+> Limit: a classic mod whose scripts call its autoload by name as a global (`MyAutoload.do_thing()`) needs a real autoload. Most mods use `get_node("/root/...")` or nothing at all.
 
 ## Why this loader
 
@@ -71,6 +89,8 @@ There is no other mod loader for HOOD today. The options people use are a generi
 | Game API | HOOD-specific: items, vehicles and dealer, phone apps, quests, jobs, map, menus, HUD, native windows, runtime .fbx/.glb/.png | Generic (load mods, logs, options) | None |
 | In-game mod menu | **MODS** button next to CREDITS, in HOOD's style: on/off, settings, open folder | Depends on the game | None (edit the script files) |
 | Game updates | Patches anchored on text; the cache rebuilds itself; if an update removes something, only that feature switches off and the log says what. Tested through 0.14.30 → 0.14.31 | Depends on the game | Usually break silently |
+| Other mods | **Classic `override.cfg` mods work too**: drop them in `mods\`, the loader places and starts them | Its own format only | They overwrite each other's `override.cfg` |
+| Multiplayer | Mod check on join (warn or block) + `hood.net` messages and shared values for mods | Up to each game | None |
 | Protection against malicious mods | **Mod Guard**: every mod is checked before its code runs (below) | No | No |
 | Translations | Mods ship `lang/<locale>.json`; texts follow HOOD's language setting. Loader and bundled mods in all 12 of HOOD's languages | Up to each mod | Up to each mod |
 
@@ -78,6 +98,7 @@ Extras:
 - **Safe mode:** if the game crashed while loading mods, the next start runs without mod code and tells you why.
 - **Your saves are never touched:** the loader doesn't change save files.
 - **Window title:** HOOD ships with a debug build titled "HOOD (DEBUG)". With the loader the window just says "HOOD".
+- **Update notices:** after you update the loader or a mod, the first start shows a "What's new" window: the loader's changes, mods that were updated (old → new version) and new mods. Offline: the loader only compares the versions it saw last time.
 
 ## Mod Guard: protection against malicious mods
 
@@ -167,9 +188,30 @@ Locales: `ru es zh_CN zh_TW pt_BR ja ko de fr it tr`. Your mod's name and descri
 
 **Guides for mod developers** in all 12 languages: [hood_modloader/guides](hood_modloader/guides/en.md).
 
+## Multiplayer
+
+HOOD's co-op is player-hosted, and mods run on each player's PC. The loader keeps everyone in step:
+
+- **Mod check on join.** When someone joins, their loader and the host's compare mod lists, versions and content. Both sides see exactly what is missing, extra or different. Players who join without the loader are noticed too.
+- **Warn or block.** By default the host gets a warning. In the MODS window the host can switch to **block**, and then players whose mods differ are removed.
+- **`hood.net` for mods.** Mods can send messages between players (`send_to_host`, `broadcast`, `send_to`, `on`) and share values the host owns (`share`, `shared`, `on_shared`). Players who join later get the shared values too. It only talks to other players' loaders, so it never triggers Mod Guard.
+- **Local-only mods.** A mod that only changes your own screen can say `"multiplayer": "local"` in its `mod.json`, and it's left out of the comparison.
+
+```gdscript
+# host: tell everyone the upgrade level of a box
+hood.net.share(mod.id, "box_level", 3)
+# every player: react to it (also on join)
+hood.net.on_shared(mod.id, func(key, value): print(key, " = ", value))
+# a client asks the host for something
+hood.net.send_to_host(mod.id, "buy", {"box": ref})
+hood.net.on(mod.id, "buy", func(from_id, data): pass)   # runs on the host
+```
+
+Tested with two copies of HOOD on one PC (host + client via `127.0.0.1`): mod check, messages both ways and shared values.
+
 ## Multiplayer, compatibility and FAQ
 
-- **Co-op:** HOOD's co-op is player-hosted and mods run on each PC, so everyone should have the same mods. Compare the *fingerprint* at the bottom of the MODS window.
+- **Co-op:** everyone should have the same mods. The loader checks it when players join (see [Multiplayer](#multiplayer)).
 - **Game updates:** HOOD is in Early Access. If an update changes something a mod relies on, that feature switches off and the log says what.
 - **"Verify integrity of game files" in Steam:** safe. The loader adds files and never changes the game's own.
 - **My antivirus complains:** the loader has no programs in it, only text scripts, a picture, a song and translations. Check the SHA-256 of your download against the release page.
@@ -188,6 +230,7 @@ hood_modloader/
   script_patcher.gd       applies text patches and mounts them as a script pack in memory
   gdc_source.gd           decompiler for HOOD's compiled scripts (to patch them by text)
   security/mod_guard.gd   Mod Guard: the checks run on every mod before it loads
+  classic_mods.gd         runs mods made for override.cfg (places their files, starts their autoloads)
   api/                    the `hood` object mods receive (items, vehicles, phone, quests, ui...)
   splash/                 splash screen (script, timing, logo, song)
   lang/                   the loader's translations
@@ -225,7 +268,7 @@ Sin instalador: solo se copian archivos.
 3. Arrastra `override.cfg`, `hood_modloader` y `mods` del zip a esa carpeta, al lado de `HOOD.exe`.
 4. Abre HOOD. En el menú principal aparece un botón **MODS** al lado de CRÉDITOS.
 
-Si Windows pregunta si reemplazar un `override.cfg` que ya existe, otro mod de scripts ya usa uno: añade sus líneas debajo de `[autoload]` en el nuestro (van fuera de Mod Guard y la ventana MODS te avisa).
+¿Tienes un mod que trae su propio `override.cfg`? No copies ese archivo: mete la carpeta entera del mod en `HOOD\mods\` (mira [Mods clásicos](#mods-clásicos-casi-cualquier-mod-de-hood-funciona)).
 
 **Instalar mods:** mete la carpeta de cada mod (la que tiene `mod.json`) en `HOOD\mods\` y actívalo o desactívalo en la ventana **MODS**. Los dos mods de ejemplo vienen desactivados.
 
@@ -237,7 +280,23 @@ Si Windows pregunta si reemplazar un `override.cfg` que ya existe, otro mod de s
 | `--no-splash` o `mods\NO_SPLASH` | Quitar la pantalla del loader |
 | Registro | `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log` |
 
-**Comprueba tu descarga:** compara su SHA-256 con el que aparece en la página de la versión (`Get-FileHash .\HOOD_Mod_Loader_v0.5.0.zip -Algorithm SHA256`).
+**Comprueba tu descarga:** compara su SHA-256 con el que aparece en la página de la versión (`Get-FileHash .\HOOD_Mod_Loader_v0.7.0.zip -Algorithm SHA256`).
+
+### Mods clásicos: casi cualquier mod de HOOD funciona
+
+Muchos mods de HOOD están hechos para copiarse al lado de `HOOD.exe` con su propio `override.cfg`, como **WAF Core**. Si los copias a mano, su `override.cfg` pisa el nuestro, y dos de ellos se rompen entre sí.
+
+Con el loader, **mete la carpeta del mod, tal cual la descargaste, en `HOOD\mods\`**. No hace falta tocar `override.cfg`. Entonces el loader:
+
+- **encuentra** su `override.cfg`, aunque esté una o dos carpetas más adentro, y lo muestra en la ventana MODS como mod clásico;
+- **lo revisa** entero con Mod Guard, como cualquier otro mod;
+- **coloca** sus archivos donde su autor los espera mientras está activado: al lado de `HOOD.exe`, o en la carpeta de datos del juego si el mod carga desde `user://`;
+- **arranca** él mismo los autoloads de su `override.cfg` (`/root/<Nombre>`), sin tocar el `override.cfg` del juego;
+- **retira** esos archivos cuando lo desactivas, cuando Mod Guard lo para o cuando borras su carpeta. Nunca sobrescribe un archivo que no puso él y nunca toca los del juego ni los del loader.
+
+Probado con **WAF Core 1.0.2**: arranca su menú y carga sus archivos de compatibilidad. Mod Guard pide tu permiso primero, porque WAF ejecuta `reg.exe` y abre el navegador para su página Mod Bench. También probado con un mod organizado como Hood-Gib-Mod (scripts en `user://mods`).
+
+> Límite: un mod clásico cuyos scripts llaman a su autoload por nombre, como variable global (`MiAutoload.hacer()`), necesita un autoload real. La mayoría usan `get_node("/root/...")` o nada.
 
 ### Por qué este loader
 
@@ -249,8 +308,10 @@ Hoy no existe otro mod loader para HOOD. Lo que hay es el loader genérico de Go
 - **Parches seguros:** cada script parcheado se comprueba al arrancar y, si falla, se desactiva solo.
 - **Aguanta actualizaciones:** probado con la 0.14.30 → 0.14.31. Si una actualización quita algo, solo se apaga esa función y el registro dice cuál.
 - **Menú MODS dentro del juego:** con el estilo de HOOD, para activar y desactivar mods, abrir sus ajustes y abrir la carpeta.
+- **Mods clásicos:** los mods que traen su propio `override.cfg` también funcionan: se meten en `mods\` y el loader los coloca y los arranca.
 - **Mod Guard:** protección contra mods maliciosos. Ningún otro lo tiene.
-- **Extras:** modo seguro si el juego se colgó cargando mods, copia de partidas al instalar y título de ventana sin "(DEBUG)".
+- **Extras:** modo seguro si el juego se colgó cargando mods y título de ventana sin "(DEBUG)".
+- **Avisos de actualización:** tras actualizar el loader o un mod, al abrir el juego sale una ventana "Novedades" con lo que cambió, los mods actualizados (versión vieja → nueva) y los mods nuevos. Sin internet: solo compara con las versiones de la última vez.
 
 ### Mod Guard: protección contra mods con virus
 
@@ -272,6 +333,17 @@ Al arrancar, cada mod se revisa **antes** de montar su paquete, aplicar sus parc
 ### Crear mods
 
 Mira la estructura de arriba ([Making mods](#making-mods)) y la guía completa en [MODDING.md](MODDING.md). Si tu mod necesita algo que Mod Guard marca, decláralo en `"permissions"` de `mod.json`. El jugador tendrá que permitirlo igualmente, pero verá que lo avisaste.
+
+### Multijugador
+
+El co-op de HOOD lo aloja un jugador y los mods corren en cada PC. El loader lo mantiene todo en orden:
+
+- **Comprobación al entrar:** cuando alguien se une, su loader y el del host comparan listas, versiones y contenido. Los dos ven qué falta, qué sobra y qué es distinto, y también se detecta a quien entra sin el loader.
+- **Avisar o bloquear:** por defecto el host recibe un aviso. En la ventana MODS puede cambiarlo a **bloquear**, y entonces los jugadores con mods distintos salen de la partida.
+- **`hood.net` para los mods:** mensajes entre jugadores (`send_to_host`, `broadcast`, `send_to`, `on`) y valores que comparte el host (`share`, `shared`, `on_shared`), que también reciben los que entran más tarde. No dispara Mod Guard.
+- **Mods solo locales:** un mod que solo cambia tu pantalla puede poner `"multiplayer": "local"` en su `mod.json` y no cuenta en la comparación.
+
+Probado con dos copias de HOOD en el mismo PC (host y cliente por `127.0.0.1`).
 
 ### Traducciones
 

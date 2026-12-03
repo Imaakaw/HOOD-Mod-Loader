@@ -13,7 +13,7 @@ extends Node
 ## Dev flags:   files in mods/ named HOOD_DUMP_SOURCES (write readable game scripts to
 ##              %APPDATA%/Godot/app_userdata/HOOD/hood_cache/decompiled) and HOOD_SELFTEST.
 
-const VERSION := "0.6.0"
+const VERSION := "0.8.0"
 const MANIFEST := "mod.json"
 const TAG := "[ModLoader] "
 const Patcher := preload("res://hood_modloader/script_patcher.gd")
@@ -28,6 +28,9 @@ const MOD_STATES := "user://hood_mods/mod_states.json"
 ## Mods the player allowed despite Mod Guard findings: {id: {hash, perms, approved_at}}.
 const TRUST := "user://hood_mods/trust.json"
 const OUR_AUTOLOADS := ["HoodModLoader", "HoodModLoaderLate"]
+## Versions seen at the last start (loader + every mod), to tell the player what was updated.
+const SEEN_VERSIONS := "user://hood_mods/seen_versions.json"
+const WHATS_NEW := "res://hood_modloader/whatsnew.json"
 
 signal mods_loaded(loaded: Array)
 
@@ -44,8 +47,11 @@ var safe_mode := false
 var mods_off := false
 ## The API object handed to mods (created in late_init). Untyped on purpose (dynamic members).
 var hood = null
+## Multiplayer: mod check between players + messages for mods (net_sync.gd, created in late_init).
+var net = null
 
 var _late_done := false
+var _update_report := {}
 ## Translations from mods' lang/<locale>.json (and the loader's own): {locale: {english text: translated}}.
 var _i18n := {}
 var _translations: Array = []
@@ -100,6 +106,11 @@ func late_init() -> void:
 			for m in mods:
 				if String(m.get("_dir", "")) != "" and String(m.get("_guard_state", "ok")) != "blocked":
 					load_translations(String(m["_dir"]), String(m["id"]))
+			_compute_updates()
+			net = load("res://hood_modloader/net_sync.gd").new()
+			net.name = "HoodNet"
+			net.loader = self
+			add_child(net)
 			hood = load("res://hood_modloader/api/hood.gd").new(self)
 			add_child(hood)
 			for m in _sorted(mods):
@@ -248,6 +259,85 @@ func play_splash(intro: Node, done: Callable) -> void:
 	splash.connect(&"finished", func() -> void: done.call(), CONNECT_ONE_SHOT)
 	intro.get_parent().add_child(splash)
 	log_info("splash playing")
+
+
+# ======================================================================== update notices
+
+## What changed since the last start: {"loader_from", "loader_to", "notes", "mods_updated", "mods_new"}, or {}.
+func update_report() -> Dictionary:
+	return _update_report
+
+
+## Remembers the current versions, so the same update is only announced once.
+func mark_versions_seen() -> void:
+	var seen_mods := {}
+	for m in mods:
+		if not String(m["id"]).begins_with("_"):
+			seen_mods[String(m["id"])] = String(m.get("version", "?"))
+	DirAccess.make_dir_recursive_absolute(SEEN_VERSIONS.get_base_dir())
+	_write_text(SEEN_VERSIONS, JSON.stringify({"loader": VERSION, "mods": seen_mods}, "	"))
+
+
+func _compute_updates() -> void:
+	var seen: Dictionary = _read_json(SEEN_VERSIONS, {})
+	var report := {"loader_from": "", "loader_to": VERSION, "notes": [], "mods_updated": [], "mods_new": []}
+	var prev := String(seen.get("loader", ""))
+	var changed := prev != VERSION
+	if changed:
+		report["loader_from"] = prev
+		report["notes"] = _notes_since(prev)
+	if seen.has("mods"):
+		var before: Dictionary = seen["mods"]
+		for m in mods:
+			var id := String(m["id"])
+			if id.begins_with("_"):
+				continue
+			var now := String(m.get("version", "?"))
+			var title := String(m.get("name", id))
+			if not before.has(id):
+				report["mods_new"].append("%s %s" % [title, now])
+			elif String(before[id]) != now:
+				report["mods_updated"].append("%s %s → %s" % [title, before[id], now])
+	if changed or not report["mods_updated"].is_empty() or not report["mods_new"].is_empty():
+		_update_report = report
+		log_info("update notice: loader %s -> %s, %d mod(s) updated, %d new" % [prev if prev != "" else "(first start)",
+			VERSION, report["mods_updated"].size(), report["mods_new"].size()])
+	elif not FileAccess.file_exists(SEEN_VERSIONS):
+		mark_versions_seen()
+
+
+## Notes of every version after `prev` up to this one, newest first, in the player's language.
+func _notes_since(prev: String) -> Array:
+	var all = JSON.parse_string(FileAccess.get_file_as_string(WHATS_NEW))
+	if not all is Dictionary:
+		return []
+	var versions: Array = all.keys()
+	versions.sort_custom(func(a, b) -> bool: return _version_after(String(a), String(b)))
+	var locale := TranslationServer.get_locale()
+	var out := []
+	for v in versions:
+		if _version_after(String(v), VERSION):
+			continue
+		if prev != "" and not _version_after(String(v), prev):
+			break
+		var by_lang: Dictionary = all[v]
+		var lines = by_lang.get(locale, by_lang.get(locale.get_slice("_", 0), by_lang.get("en", [])))
+		for line in lines:
+			out.append("%s: %s" % [v, line])
+		if prev == "":
+			break   # first start: only this version's notes
+	return out
+
+
+static func _version_after(a: String, b: String) -> bool:
+	var pa := a.split(".")
+	var pb := b.split(".")
+	for i in maxi(pa.size(), pb.size()):
+		var x := int(pa[i]) if i < pa.size() else 0
+		var y := int(pb[i]) if i < pb.size() else 0
+		if x != y:
+			return x > y
+	return false
 
 
 # ======================================================================== translations

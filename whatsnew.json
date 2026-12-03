@@ -1,0 +1,128 @@
+{
+	"0.8.0": {
+		"en": [
+			"Update notices: after the loader or a mod is updated, you see what changed the first time you start the game."
+		],
+		"es": [
+			"Avisos de actualización: tras actualizar el loader o un mod, ves qué cambió la primera vez que abres el juego."
+		],
+		"ru": [
+			"Уведомления об обновлениях: после обновления загрузчика или мода при первом запуске видно, что изменилось."
+		],
+		"zh_CN": [
+			"更新提示：加载器或模组更新后，第一次启动游戏时会显示更新内容。"
+		],
+		"zh_TW": [
+			"更新提示：載入器或模組更新後，第一次啟動遊戲時會顯示更新內容。"
+		],
+		"pt_BR": [
+			"Avisos de atualização: depois de atualizar o loader ou um mod, você vê o que mudou na primeira vez que abre o jogo."
+		],
+		"ja": [
+			"更新のお知らせ：ローダーやMODを更新すると、次にゲームを起動したときに変更点が表示されます。"
+		],
+		"ko": [
+			"업데이트 알림: 로더나 모드를 업데이트하면 처음 게임을 켤 때 바뀐 점을 보여 줍니다."
+		],
+		"de": [
+			"Update-Hinweise: Nach einem Update des Loaders oder eines Mods siehst du beim ersten Spielstart, was sich geändert hat."
+		],
+		"fr": [
+			"Avis de mise à jour : après une mise à jour du loader ou d'un mod, tu vois ce qui a changé au premier lancement du jeu."
+		],
+		"it": [
+			"Avvisi di aggiornamento: dopo aver aggiornato il loader o una mod, al primo avvio del gioco vedi cosa è cambiato."
+		],
+		"tr": [
+			"Güncelleme bildirimleri: yükleyici veya bir mod güncellenince, oyunu ilk açtığında neyin değiştiğini görürsün."
+		]
+	},
+	"0.7.0": {
+		"en": [
+			"Multiplayer: when someone joins, both loaders compare mods; the host can warn or block players whose mods differ (MODS window).",
+			"Mods can talk between players with hood.net."
+		],
+		"es": [
+			"Multijugador: cuando alguien entra, los dos loaders comparan los mods; el host puede avisar o bloquear a quien tenga mods distintos (ventana MODS).",
+			"Los mods pueden comunicarse entre jugadores con hood.net."
+		],
+		"ru": [
+			"Мультиплеер: когда кто-то заходит, оба загрузчика сравнивают моды; хост может предупреждать или не пускать игроков с другими модами (окно МОДЫ).",
+			"Моды могут обмениваться данными между игроками через hood.net."
+		],
+		"zh_CN": [
+			"多人游戏：有人加入时，双方加载器会比较模组；房主可以提醒或阻止模组不同的玩家（模组窗口）。",
+			"模组可以通过 hood.net 在玩家之间通信。"
+		],
+		"zh_TW": [
+			"多人遊戲：有人加入時，雙方載入器會比較模組；房主可以提醒或阻擋模組不同的玩家（模組視窗）。",
+			"模組可以透過 hood.net 在玩家之間通訊。"
+		],
+		"pt_BR": [
+			"Multijogador: quando alguém entra, os dois loaders comparam os mods; o anfitrião pode avisar ou bloquear quem tiver mods diferentes (janela MODS).",
+			"Os mods podem se comunicar entre jogadores com hood.net."
+		],
+		"ja": [
+			"マルチプレイ：誰かが参加すると両方のローダーがMODを比較します。ホストはMODが違うプレイヤーに警告するか、入れないようにできます（MODウィンドウ）。",
+			"MODは hood.net でプレイヤー間の通信ができます。"
+		],
+		"ko": [
+			"멀티플레이: 누군가 들어오면 양쪽 로더가 모드를 비교합니다. 호스트는 모드가 다른 플레이어를 경고하거나 차단할 수 있습니다 (모드 창).",
+			"모드는 hood.net으로 플레이어끼리 통신할 수 있습니다."
+		],
+		"de": [
+			"Mehrspieler: Wenn jemand beitritt, vergleichen beide Loader die Mods; der Host kann Spieler mit anderen Mods warnen oder blockieren (MODS-Fenster).",
+			"Mods können über hood.net zwischen Spielern kommunizieren."
+		],
+		"fr": [
+			"Multijoueur : quand quelqu'un rejoint, les deux loaders comparent les mods ; l'hôte peut avertir ou bloquer les joueurs aux mods différents (fenêtre MODS).",
+			"Les mods peuvent communiquer entre joueurs avec hood.net."
+		],
+		"it": [
+			"Multigiocatore: quando qualcuno entra, i due loader confrontano le mod; l'host può avvisare o bloccare chi ha mod diverse (finestra MOD).",
+			"Le mod possono comunicare tra giocatori con hood.net."
+		],
+		"tr": [
+			"Çok oyunculu: biri katılınca iki yükleyici modları karşılaştırır; ev sahibi farklı modlu oyuncuları uyarabilir veya engelleyebilir (MODLAR penceresi).",
+			"Modlar hood.net ile oyuncular arasında iletişim kurabilir."
+		]
+	},
+	"0.6.0": {
+		"en": [
+			"Classic mods with their own override.cfg (like WAF Core) work from the mods folder."
+		],
+		"es": [
+			"Los mods clásicos con su propio override.cfg (como WAF Core) funcionan desde la carpeta mods."
+		],
+		"ru": [
+			"Классические моды со своим override.cfg (например, WAF Core) работают из папки mods."
+		],
+		"zh_CN": [
+			"自带 override.cfg 的经典模组（如 WAF Core）可以直接放在 mods 文件夹里使用。"
+		],
+		"zh_TW": [
+			"自帶 override.cfg 的經典模組（如 WAF Core）可以直接放在 mods 資料夾裡使用。"
+		],
+		"pt_BR": [
+			"Mods clássicos com o próprio override.cfg (como o WAF Core) funcionam a partir da pasta mods."
+		],
+		"ja": [
+			"独自の override.cfg を持つクラシックMOD（WAF Core など）が mods フォルダから動きます。"
+		],
+		"ko": [
+			"자체 override.cfg가 있는 클래식 모드(WAF Core 등)가 mods 폴더에서 작동합니다."
+		],
+		"de": [
+			"Klassische Mods mit eigener override.cfg (wie WAF Core) funktionieren aus dem mods-Ordner."
+		],
+		"fr": [
+			"Les mods classiques avec leur propre override.cfg (comme WAF Core) marchent depuis le dossier mods."
+		],
+		"it": [
+			"Le mod classiche con il proprio override.cfg (come WAF Core) funzionano dalla cartella mods."
+		],
+		"tr": [
+			"Kendi override.cfg dosyası olan klasik modlar (WAF Core gibi) mods klasöründen çalışır."
+		]
+	}
+}
