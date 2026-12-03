@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 Imaakaw
+Copyright (c) 2026 JuCyCaaT
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +19,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---------------------------------------------------------------------------
+Not covered by this license:
+- hood_modloader/splash/logo.png and docs/images/logo.png (the HOOD Mod Loader
+  logo): (c) JuCyCaaT, all rights reserved.
+- hood_modloader/splash/jet_set.mp3 ("JET SET!" by XmegaLxl): (c) its author.
+  It is not MIT; ask its author before reusing or redistributing it.
+- HOOD, its code, art and names: (c) AOZ. This project contains none of the
+  game's files.
