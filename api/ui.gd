@@ -1,0 +1,431 @@
+extends RefCounted
+## hood.ui: change HOOD's own interfaces (main menu, HUD, phone, any window) so mods feel built in.
+##
+##   # run code on any game UI node as soon as it is ready (class_name, script path or "name:Node")
+##   hood.ui.on_node("MainMenu", func(menu): menu.get_node("%CreditsRow").visible = false)
+##   hood.ui.on_node("res://scripts/ui/hud.gd", func(hud): hud.add_child(my_label))
+##   hood.ui.on_window(&"menu_settings", func(w): ...)          # any JuicyWindow by window_id
+##
+##   # native main-menu entry (same look, hover and sound as PLAY / SETTINGS)
+##   hood.ui.add_menu_button("MY MOD", func(): hood.ui.open(&"mymod_window"), mod.id)
+##
+##   # native window (game theme, animation, Esc to close)
+##   hood.ui.window(&"mymod_window", "My Mod", func(box: VBoxContainer, w):
+##       box.add_child(hood.ui.text("Hello"))
+##       box.add_child(hood.ui.button("Give cash", func(): GameState.add_money(100))), {"width": 420})
+##   hood.ui.open(&"mymod_window")
+##
+##   hood.ui.add_hud(func() -> Control: return my_hud_widget)  # rebuilt with every HUD
+##   hood.ui.toast("Saved!", 1)                                # 0 info, 1 good, 2 warn, 3 error
+##
+## Mods can also show a SETTINGS button in the MODS window: define
+##   func _mod_settings(box: VBoxContainer, hood) -> void   in the mod's main script.
+
+const HUD_SCRIPT := "res://scripts/ui/hud.gd"
+const MODS_WINDOW := &"hood_mods"
+const ModWindow := preload("res://hood_modloader/api/mod_window.gd")
+
+var hood
+var _node_hooks: Array = []     # [{match, cb}]
+var _menu_buttons: Array = []   # [{label, cb, accent, mod}]
+var _windows := {}              # id -> {title, build, opts}
+var _hud_parts: Array = []      # [{make, mod}]
+
+
+func _init(api) -> void:
+	hood = api
+	add_menu_button("MODS", func() -> void: toggle(MODS_WINDOW), "loader")
+	window(MODS_WINDOW, "Mods", _build_mods_window, {"width": 520})
+	on_node("MainMenu", _decorate_main_menu)
+	on_node(HUD_SCRIPT, _decorate_hud)
+
+
+func attach(tree: SceneTree) -> void:
+	tree.node_added.connect(_on_node_added)
+	# The boot scene (main menu included) is already in the tree when the mods start, so the hooks
+	# registered so far must also look at what exists now.
+	for h in _node_hooks:
+		_scan(tree.root, h)
+	if FileAccess.file_exists(hood.loader.game_dir.path_join("mods/HOOD_DUMP_UI")):
+		tree.create_timer(12.0, true).timeout.connect(func() -> void: _dump_named(tree.root))
+
+
+func _dump_named(n: Node) -> void:
+	var s: Script = n.get_script()
+	if s != null and (String(s.get_global_name()).contains("Menu") or s.resource_path.contains("menu")):
+		hood.log_info("ui-find %s <%s> global=%s path=%s" % [n.get_path(), n.get_class(), s.get_global_name(), s.resource_path])
+	for c in n.get_children():
+		_dump_named(c)
+
+
+# ------------------------------------------------------------- generic hooks
+
+func on_node(match: String, callback: Callable) -> void:
+	_node_hooks.append({"match": match, "cb": callback})
+	var tree: SceneTree = hood.get_tree() if hood.is_inside_tree() else null
+	if tree != null:
+		_scan(tree.root, _node_hooks[-1])
+
+
+func on_window(window_id: StringName, callback: Callable) -> void:
+	on_node("JuicyWindow", func(w: Node) -> void:
+		if StringName(w.get("window_id")) == window_id:
+			callback.call(w))
+
+
+func add_menu_button(label: String, callback: Callable, mod_id := "", accent := false) -> void:
+	_menu_buttons.append({"label": label, "cb": callback, "accent": accent, "mod": mod_id})
+
+
+func add_hud(make: Callable, mod_id := "") -> void:
+	_hud_parts.append({"make": make, "mod": mod_id})
+
+
+func toast(text: String, kind := 0, seconds := 3.0) -> void:
+	UIManager.toast(_t(text), kind, seconds)
+
+
+# ------------------------------------------------------------- native windows
+
+func window(id: StringName, title: String, build: Callable, opts := {}) -> void:
+	_windows[id] = {"title": title, "build": build, "opts": opts}
+
+
+func open(id: StringName) -> void:
+	var w := _ensure(id)
+	if w != null:
+		UIManager.open(id)
+
+
+func close(id: StringName) -> void:
+	UIManager.close(id)
+
+
+func toggle(id: StringName) -> void:
+	var w := UIManager.find_window(id)
+	if w != null and w.is_open:
+		w.close()
+	else:
+		open(id)
+
+
+func _ensure(id: StringName) -> JuicyWindow:
+	var w := UIManager.find_window(id)
+	if w != null:
+		return w
+	if not _windows.has(id):
+		hood.log_error("ui.open: no window '%s' (register it with hood.ui.window)" % id)
+		return null
+	var def: Dictionary = _windows[id]
+	var win := ModWindow.new()
+	var opts: Dictionary = def["opts"].duplicate()
+	if not opts.has("legacy"):
+		opts["legacy"] = UIManager.local_player == null   # menu look in menus, game look in play
+	win.setup(id, _t(String(def["title"])), def["build"], opts)
+	_ui_parent().add_child(win)
+	return win
+
+
+## Where windows go: next to the open main menu / phone, else a top CanvasLayer.
+func _ui_parent() -> Node:
+	for anchor in [&"main_menu", &"phone"]:
+		var w := UIManager.find_window(anchor)
+		if w != null and w.get_parent() != null:
+			return w.get_parent()
+	var root: Node = hood.get_tree().root
+	var layer := root.get_node_or_null(^"HoodUILayer")
+	if layer == null:
+		layer = CanvasLayer.new()
+		layer.name = "HoodUILayer"
+		layer.layer = 90
+		root.add_child(layer)
+	return layer
+
+
+# ------------------------------------------------------------- style kit (game fonts/colours)
+
+func title(s: String) -> Label:
+	var l := text_label(s, UIThemeLegacy.FONT_LG, UIThemeLegacy.ACCENT)
+	l.add_theme_font_override("font", UIThemeLegacy.font_title())
+	return l
+
+
+func text(s: String, dim := false) -> Label:
+	return text_label(s, UIThemeLegacy.FONT_MD, UIThemeLegacy.TEXT_DIM if dim else UIThemeLegacy.TEXT)
+
+
+func text_label(s: String, size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.text = _t(s)
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+
+func button(s: String, on_press: Callable, size := UIThemeLegacy.FONT_LG) -> Button:
+	var b := Button.new()
+	b.text = _t(s)
+	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	UIThemeLegacy.apply_text_button(b, size)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.pressed.connect(func() -> void:
+		Sfx.play_ui(&"ui_menu_click", -12.0)
+		on_press.call())
+	return b
+
+
+func rule() -> ColorRect:
+	var r := ColorRect.new()
+	r.color = Color(1, 1, 1, 0.16)
+	r.custom_minimum_size = Vector2(0, 1)
+	return r
+
+
+# ------------------------------------------------------------- internals
+
+func _on_node_added(n: Node) -> void:
+	for h in _node_hooks:
+		if _matches(n, h["match"]):
+			_when_ready(n, h["cb"])
+
+
+func _scan(n: Node, h: Dictionary) -> void:
+	if _matches(n, h["match"]):
+		_when_ready(n, h["cb"])
+	for c in n.get_children():
+		_scan(c, h)
+
+
+static func _matches(n: Node, match: String) -> bool:
+	if match.begins_with("name:"):
+		return n.name == match.substr(5)
+	var s: Script = n.get_script()
+	while s != null:
+		if s.resource_path == match or s.get_global_name() == StringName(match):
+			return true
+		s = s.get_base_script()
+	return false
+
+
+func _when_ready(n: Node, cb: Callable) -> void:
+	if n.is_node_ready():
+		cb.call_deferred(n)
+	else:
+		n.ready.connect(func() -> void: cb.call(n), CONNECT_ONE_SHOT)
+
+
+func _decorate_main_menu(menu) -> void:
+	if menu.has_meta(&"hood_decorated"):
+		return
+	menu.set_meta(&"hood_decorated", true)
+	var template := menu.get_node_or_null(^"%CreditsRow") as Control
+	var quit_row := menu.get_node_or_null(^"%QuitRow") as Control
+	var credits_btn := menu.get_node_or_null(^"%CreditsButton") as Button
+	hood.log_info("ui: main menu ready (row %s, quit %s, button %s)" % [template != null, quit_row != null, credits_btn != null])
+	if template == null or quit_row == null:
+		hood.log_error("ui: main menu layout changed, cannot add menu buttons")
+		_dump(menu, 0, 4)
+		return
+	if FileAccess.file_exists(hood.loader.game_dir.path_join("mods/HOOD_DUMP_UI")):
+		_dump(quit_row.get_parent(), 0, 3)
+	for entry in _menu_buttons:
+		var row := template.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as Control
+		_strip(row)
+		row.name = "ModRow_" + String(entry["label"]).validate_node_name()
+		var btn: Button = null
+		if credits_btn != null and template.is_ancestor_of(credits_btn):
+			btn = row.get_node_or_null(template.get_path_to(credits_btn)) as Button
+		if btn == null:
+			btn = _first_button(row)
+		if btn == null:
+			hood.log_error("ui: no button inside the menu row template")
+			_dump(template, 0, 3)
+			row.free()
+			continue
+		btn.text = _t(String(entry["label"]))
+		btn.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		quit_row.get_parent().add_child(row)
+		quit_row.get_parent().move_child(row, quit_row.get_index())
+		menu._wire_row(row, btn, entry["cb"], entry["accent"])
+		hood.log_info("ui: menu button '%s' added (%s)" % [entry["label"], row.get_path()])
+
+
+## Writes a node subtree to the log (name, class, script, visible) - for finding things to mod.
+func _dump(n: Node, depth: int, max_depth: int) -> void:
+	var s: Script = n.get_script()
+	var extra := ""
+	if n is CanvasItem:
+		extra += " visible=%s" % (n as CanvasItem).visible
+	if n is Button:
+		extra += " text=\"%s\"" % (n as Button).text
+	elif n is Label:
+		extra += " text=\"%s\"" % (n as Label).text
+	hood.log_info("ui-dump %s%s <%s>%s%s" % ["  ".repeat(depth), n.name, n.get_class(),
+		(" " + s.resource_path.get_file()) if s != null else "", extra])
+	if depth < max_depth:
+		for c in n.get_children():
+			_dump(c, depth + 1, max_depth)
+
+
+func _decorate_hud(hud: Node) -> void:
+	for part in _hud_parts:
+		var c = (part["make"] as Callable).call()
+		if c is Node:
+			hud.add_child(c)
+
+
+static func _strip(n: Node) -> void:
+	n.unique_name_in_owner = false
+	for c in n.get_children(true):
+		if c.name == &"HoverBrackets":
+			n.remove_child(c)
+			c.free()
+		else:
+			_strip(c)
+
+
+static func _first_button(n: Node) -> Button:
+	if n is Button:
+		return n
+	for c in n.get_children():
+		var b := _first_button(c)
+		if b != null:
+			return b
+	return null
+
+
+func _build_mods_window(box: VBoxContainer, _w: Node) -> void:
+	var loader = hood.loader
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 340)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 12)
+	scroll.add_child(list)
+	var es := false
+	var foreign: PackedStringArray = loader.foreign_autoloads()
+	if not foreign.is_empty():
+		list.add_child(text_label("WARNING: override.cfg runs scripts the loader does NOT check:", UIThemeLegacy.FONT_MD,
+			Color(1, 0.6, 0.25)))
+		for a in foreign:
+			list.add_child(text("  " + a, true))
+		list.add_child(rule())
+	if loader.mods.is_empty():
+		list.add_child(text("No mods installed. Put them in the mods folder.", true))
+	for m: Dictionary in loader.mods:
+		var card := VBoxContainer.new()
+		card.add_theme_constant_override("separation", 2)
+		var ok := String(m.get("_state", "")) == "loaded"
+		var head := text_label("%s  v%s" % [m.get("name", m["id"]), m.get("version", "?")], UIThemeLegacy.FONT_LG,
+			UIThemeLegacy.ACCENT if ok else UIThemeLegacy.TEXT_DIM)
+		head.add_theme_font_override("font", UIThemeLegacy.font_title())
+		card.add_child(head)
+		card.add_child(text(_t("by %s") % m.get("author", "?"), true))
+		if String(m.get("description", "")) != "":
+			card.add_child(text(String(m["description"])))
+		_guard_block(card, m, es)
+		var state := String(m.get("_state", "?"))
+		if state == "disabled":
+			card.add_child(text("Disabled", true))
+		elif not ok and not m.has("_guard_stop"):
+			card.add_child(text_label(state, UIThemeLegacy.FONT_MD, Color(1, 0.45, 0.4)))
+		var actions := HBoxContainer.new()
+		actions.add_theme_constant_override("separation", 18)
+		card.add_child(actions)
+		var mod_id := String(m["id"])
+		var note := text("", true)
+		var toggle := button("DISABLE" if loader.is_mod_enabled(mod_id) else "ENABLE", func() -> void: pass,
+			UIThemeLegacy.FONT_MD)
+		toggle.visible = String(m.get("_guard_state", "ok")) in ["ok", "approved"]
+		toggle.pressed.connect(func() -> void:
+			var on: bool = not loader.is_mod_enabled(mod_id)
+			loader.set_mod_enabled(mod_id, on)
+			toggle.text = _t("DISABLE" if on else "ENABLE")
+			note.text = _t("Restart HOOD to apply."))
+		actions.add_child(toggle)
+		var inst: Object = loader.instances.get(m["id"])
+		if inst != null and inst.has_method("_mod_settings"):
+			var wid := StringName("hood_settings_" + mod_id)
+			window(wid, _t("%s settings") % m.get("name", m["id"]), func(b: VBoxContainer, _x) -> void:
+				inst.call("_mod_settings", b, hood))
+			actions.add_child(button("SETTINGS", func() -> void: open(wid), UIThemeLegacy.FONT_MD))
+		card.add_child(note)
+		list.add_child(card)
+		list.add_child(rule())
+	box.add_child(button("OPEN MODS FOLDER", func() -> void:
+		OS.shell_open(ProjectSettings.globalize_path(loader.game_dir.path_join("mods"))), UIThemeLegacy.FONT_MD))
+	var foot := _t("HOOD Mod Loader %s  -  fingerprint %s") % [loader.VERSION, loader.get_fingerprint()]
+	if not loader.patch_failures.is_empty():
+		foot += "  -  " + _t("%d patch error(s), see logs/hood_modloader.log") % loader.patch_failures.size()
+	box.add_child(text(foot, true))
+
+
+const GUARD_OK := Color(0.45, 0.85, 0.5)
+const GUARD_WARN := Color(1, 0.75, 0.3)
+const GUARD_BAD := Color(1, 0.4, 0.35)
+
+
+## Mod Guard status of one mod in the MODS window (+ the button to allow it).
+func _guard_block(card: VBoxContainer, m: Dictionary, es: bool) -> void:
+	var loader = hood.loader
+	var g: Dictionary = m.get("_guard", {})
+	var state := String(m.get("_guard_state", "ok"))
+	var mod_id := String(m["id"])
+	match state:
+		"ok":
+			card.add_child(text_label("[OK] " + _t("Checked: uses nothing risky"),
+				UIThemeLegacy.FONT_MD, GUARD_OK))
+			return
+		"blocked":
+			card.add_child(text_label("[X] " + _t("BLOCKED: it ships executable files. It cannot be enabled."),
+				UIThemeLegacy.FONT_MD, GUARD_BAD))
+		"approved":
+			card.add_child(text_label("[!] " + _t("Allowed by you. This mod can:"),
+				UIThemeLegacy.FONT_MD, GUARD_WARN))
+		_:
+			card.add_child(text_label("[!] " + _t("STOPPED until you allow it. This mod can:"), UIThemeLegacy.FONT_MD,
+				GUARD_BAD))
+	var ModGuard = load("res://hood_modloader/security/mod_guard.gd")
+	for p in g.get("perms", []):
+		var tail := ""
+		if p in g.get("undeclared", []):
+			tail = "  (" + _t("not declared in its mod.json") + ")"
+		card.add_child(text("  - " + _t(ModGuard.perm_text(p, false)) + tail))
+	var shown := 0
+	for f in g.get("findings", []):
+		if shown >= 5:
+			card.add_child(text("    ...", true))
+			break
+		card.add_child(text("    %s%s  %s" % [f["file"], (":%d" % int(f["line"])) if int(f["line"]) > 0 else "", f["text"]], true))
+		shown += 1
+	var note := text("", true)
+	if state == "needs_approval":
+		var allow := button("ALLOW (AT YOUR OWN RISK)", func() -> void: pass,
+			UIThemeLegacy.FONT_MD)
+		var armed := [false]
+		allow.pressed.connect(func() -> void:
+			if not armed[0]:
+				armed[0] = true
+				allow.text = _t("SURE? PRESS AGAIN")
+				note.text = _t("Only if you trust its author. A mod with these permissions could harm your PC.")
+				return
+			if loader.approve_mod(mod_id):
+				allow.disabled = true
+				allow.text = _t("ALLOWED")
+				note.text = _t("Restart HOOD to apply."))
+		card.add_child(allow)
+	elif state == "approved":
+		card.add_child(button("REMOVE PERMISSION", func() -> void:
+			loader.revoke_mod(mod_id)
+			note.text = _t("Restart HOOD to apply."), UIThemeLegacy.FONT_MD))
+	card.add_child(note)
+
+
+## Exact translation from the loader's and the mods' lang/*.json (no guessing on names or descriptions).
+func _t(s: String) -> String:
+	return hood.loader.tr_text(s, false)
+
