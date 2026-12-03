@@ -13,13 +13,14 @@ extends Node
 ## Dev flags:   files in mods/ named HOOD_DUMP_SOURCES (write readable game scripts to
 ##              %APPDATA%/Godot/app_userdata/HOOD/hood_cache/decompiled) and HOOD_SELFTEST.
 
-const VERSION := "0.5.0"
+const VERSION := "0.6.0"
 const MANIFEST := "mod.json"
 const TAG := "[ModLoader] "
 const Patcher := preload("res://hood_modloader/script_patcher.gd")
 const CorePatches := preload("res://hood_modloader/core_patches.gd")
 const Gdc := preload("res://hood_modloader/gdc_source.gd")
 const ModGuard := preload("res://hood_modloader/security/mod_guard.gd")
+const Classic := preload("res://hood_modloader/classic_mods.gd")
 const CACHE := "user://hood_cache"
 const BOOT_MARKER := CACHE + "/boot_marker"
 const DISABLED_PATCHES := CACHE + "/disabled_patches.json"
@@ -431,7 +432,10 @@ func _discover() -> void:
 			var mod_dir: String = root.path_join(d)
 			var m := _read_manifest(mod_dir.path_join(MANIFEST))
 			if m.is_empty():
-				continue
+				# no mod.json: maybe a classic mod made to sit next to HOOD.exe with its own override.cfg
+				m = Classic.detect(mod_dir, d)
+				if m.is_empty():
+					continue
 			m["_dir"] = mod_dir
 			m["_source"] = mod_dir
 			var declared: Array = m.get("permissions", []) if m.get("permissions") is Array else []
@@ -453,6 +457,8 @@ func _discover() -> void:
 		_apply_guard(m)
 		names.append(String(m["id"]) + ("" if bool(m.get("enabled", true)) else " (off)"))
 	log_info("found %d mod(s): %s" % [mods.size(), ", ".join(names)])
+	# classic mods: their files go next to HOOD.exe while they are on (and leave when they are off)
+	Classic.sync(game_dir, mods, log_info, log_error)
 
 
 ## Turns a mod on/off for the next start (saved per player, overrides "enabled" in mod.json).
@@ -580,6 +586,9 @@ func _init_mod(m: Dictionary) -> void:
 			m["_state"] = "error: loader feature '%s' unavailable (see patch errors above)" % f
 			log_error(m["_state"], id)
 			return
+	if m.has("_classic"):
+		_start_classic(m)
+		return
 	var entry: String = m.get("entry", "main.gd")
 	if entry == "":
 		m["_state"] = "loaded"
@@ -600,6 +609,31 @@ func _init_mod(m: Dictionary) -> void:
 	if inst.has_method("_mod_init"):
 		inst.call("_mod_init", hood, m)
 	log_info("loaded %s v%s by %s" % [m.get("name", id), m.get("version", "?"), m.get("author", "?")], id)
+
+
+## A classic mod runs through the autoloads its own override.cfg lists: the loader creates them under /root
+## with the same names (so get_node("/root/Name") works), without touching the game's override.cfg.
+func _start_classic(m: Dictionary) -> void:
+	var id := String(m["id"])
+	var started := PackedStringArray()
+	for a in m["_classic"].get("autoloads", []):
+		var path := String(a["path"])
+		var res = load(path)
+		var node: Node = null
+		if res is PackedScene:
+			node = (res as PackedScene).instantiate()
+		elif res is Script and (res as Script).can_instantiate():
+			var obj = (res as Script).new()
+			if obj is Node:
+				node = obj
+		if node == null:
+			log_error("classic autoload %s (%s) could not be created" % [a["name"], path], id)
+			continue
+		node.name = String(a["name"])
+		get_tree().root.add_child.call_deferred(node)
+		started.append(String(a["name"]))
+	m["_state"] = "loaded" if not started.is_empty() or m["_classic"].get("autoloads", []).is_empty() else "error: no autoload could start"
+	log_info("classic mod %s v%s started (%s)" % [m.get("name", id), m.get("version", "?"), ", ".join(started)], id)
 
 
 ## Orders by "priority" (lower first), then id, with "dependencies" placed before their dependants.

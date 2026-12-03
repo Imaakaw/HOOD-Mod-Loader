@@ -29,5 +29,6 @@
 	"hide or build code at runtime (common trick of malware)": "실행 중에 코드를 숨기거나 만들기 (악성 코드의 흔한 수법)",
 	"change the game's startup files or the loader's own settings": "게임 시작 파일이나 로더 설정을 바꾸기",
 	"load a .pck pack whose content cannot be checked": "내용을 검사할 수 없는 .pck 팩 불러오기",
-	"SPACE  ·  SKIP": "스페이스  ·  건너뛰기"
+	"SPACE  ·  SKIP": "스페이스  ·  건너뛰기",
+	"Classic mod (override.cfg): its files are placed next to HOOD.exe while it is on.": "클래식 모드 (override.cfg): 켜져 있는 동안 파일이 HOOD.exe 옆에 놓입니다."
 }

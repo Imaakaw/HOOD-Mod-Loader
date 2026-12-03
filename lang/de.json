@@ -29,5 +29,6 @@
 	"hide or build code at runtime (common trick of malware)": "Code zur Laufzeit verstecken oder erzeugen (typischer Malware-Trick)",
 	"change the game's startup files or the loader's own settings": "die Startdateien des Spiels oder die Einstellungen des Loaders ändern",
 	"load a .pck pack whose content cannot be checked": "ein .pck-Paket laden, dessen Inhalt nicht geprüft werden kann",
-	"SPACE  ·  SKIP": "LEERTASTE  ·  ÜBERSPRINGEN"
+	"SPACE  ·  SKIP": "LEERTASTE  ·  ÜBERSPRINGEN",
+	"Classic mod (override.cfg): its files are placed next to HOOD.exe while it is on.": "Klassischer Mod (override.cfg): Seine Dateien liegen neben HOOD.exe, solange er aktiv ist."
 }

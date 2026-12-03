@@ -16,7 +16,7 @@ const NATIVE_EXT := ["exe", "dll", "so", "dylib", "gdextension", "bat", "cmd", "
 	"jse", "wsf", "wsh", "msi", "msp", "scr", "com", "pif", "jar", "lnk", "hta", "cpl", "reg", "sys", "sh", "app",
 	"apk", "py", "pyw", "appref-ms"]
 const SKIP_EXT := ["md", "txt", "png", "jpg", "jpeg", "webp", "svg", "ogg", "mp3", "wav", "fbx", "glb", "gltf",
-	"obj", "ttf", "otf", "import", "uid"]
+	"obj", "ttf", "otf", "import", "uid", "html", "htm", "css", "gdshader", "gdshaderinc", "shader"]
 const MAX_SCAN_BYTES := 8 * 1024 * 1024
 
 ## Permission -> what it means for the player.
@@ -45,9 +45,9 @@ const RULES := [
 	["files", "\"(?:[A-Za-z]:[\\\\/]|\\\\\\\\|~[\\\\/]|/(?:Users|home|etc|usr|var|tmp|private|Library|System|bin|opt|mnt|root)\\b)"],
 	["files", "(?i)%(appdata|localappdata|userprofile|temp|tmp|windir|systemroot|systemdrive|programdata|programfiles|homepath|homedrive|public|comspec|onedrive|username)%|\\$env:|\\.\\.[\\\\/]"],
 	["files", "globalize_path\\s*\\(\\s*\"res://"],
-	["hidden_code", "\\bExpression\\b|\\bGDScript\\s*\\.\\s*new\\b|\\.\\s*source_code\\b|\\b(str_to_var|bytes_to_var_with_objects|dict_to_inst|inst_to_dict)\\b|\\ballow_objects\\b|\\bMarshalls\\b|\\bEngine\\s*\\.\\s*get_singleton\\b|\\bClassDB\\s*\\.\\s*(instantiate|class_call_static)\\b|\\bset_script\\s*\\("],
+	["hidden_code", "\\bExpression\\b|\\bGDScript\\s*\\.\\s*new\\b|\\.\\s*source_code\\b|\\b(str_to_var|bytes_to_var_with_objects|dict_to_inst|inst_to_dict)\\b|\\ballow_objects\\b|\\bMarshalls\\b|\\bEngine\\s*\\.\\s*get_singleton\\b|\\bClassDB\\s*\\.\\s*(instantiate|class_call_static)\\b"],
 	["packs", "\\b(load_resource_pack|mount_pack|PCKPacker|ZIPPacker)\\b"],
-	["tamper", "override\\.cfg|trust\\.json|mod_states\\.json|disabled_patches|hood_modloader/|engine\\.cfg|settings\\.cfg|project\\.binary"],
+	["tamper", "override\\.cfg|trust\\.json|mod_states\\.json|disabled_patches|hood_modloader/|\\bengine\\.cfg|\\bsettings\\.cfg|project\\.binary"],
 ]
 
 ## Names that must not appear inside strings (hidden calls like call("exe" + "cute")).

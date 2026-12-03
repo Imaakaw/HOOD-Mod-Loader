@@ -29,5 +29,6 @@
 	"hide or build code at runtime (common trick of malware)": "在執行時隱藏或產生程式碼（惡意軟體常用手法）",
 	"change the game's startup files or the loader's own settings": "修改遊戲啟動檔或載入器本身的設定",
 	"load a .pck pack whose content cannot be checked": "載入無法檢查內容的 .pck 封包",
-	"SPACE  ·  SKIP": "空白鍵  ·  跳過"
+	"SPACE  ·  SKIP": "空白鍵  ·  跳過",
+	"Classic mod (override.cfg): its files are placed next to HOOD.exe while it is on.": "經典模組（override.cfg）：啟用期間，它的檔案會放在 HOOD.exe 旁邊。"
 }
