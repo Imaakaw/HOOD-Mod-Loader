@@ -86,7 +86,7 @@ func my_info() -> Dictionary:
 			"hash": String(m.get("_guard", {}).get("hash", "")).substr(0, 16),
 			"mp": String(m.get("multiplayer", "required"))}
 	return {"loader": loader.VERSION, "game": String(ProjectSettings.get_setting("application/config/version", "")),
-		"mods": mods}
+		"mods": mods, "voice": loader.voice != null}
 
 
 static func diff(host: Dictionary, client: Dictionary) -> Dictionary:
@@ -329,6 +329,7 @@ func _clean_info(info: Variant) -> Dictionary:
 		return out
 	out["loader"] = String(info.get("loader", "")).substr(0, 32)
 	out["game"] = String(info.get("game", "")).substr(0, 32)
+	out["voice"] = info.get("voice", false) == true   # its loader has voice chat (HoodVoice)
 	var mods = info.get("mods", {})
 	if mods is Dictionary:
 		for id in mods:

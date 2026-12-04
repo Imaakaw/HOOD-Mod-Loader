@@ -8,12 +8,14 @@ extends Node
 ## Engine-only until late_init: this file must not name any game class or autoload, or the game
 ## script would be compiled before it is patched.
 ##
-## Mods:        <HOOD>/mods/<id>/mod.json (+ main.gd)   or   <HOOD>/mods/*.pck|*.zip
+## Mods:        anything in <HOOD>/mods/ as it was downloaded (folder or .zip): HOOD Mod Loader mods
+##              (mod.json + main.gd), .pck packs, classic override.cfg mods, Godot Mod Loader mods,
+##              replacement mods (files at the game's own paths) and extra-file folders. See compat/universal.gd.
 ## Kill switch: launch option --no-mods, or a file named DISABLE_MODS in mods/
 ## Dev flags:   files in mods/ named HOOD_DUMP_SOURCES (write readable game scripts to
 ##              %APPDATA%/Godot/app_userdata/HOOD/hood_cache/decompiled) and HOOD_SELFTEST.
 
-const VERSION := "0.9.0"
+const VERSION := "0.9.9"
 const MANIFEST := "mod.json"
 const TAG := "[ModLoader] "
 const Patcher := preload("res://hood_modloader/script_patcher.gd")
@@ -21,6 +23,9 @@ const CorePatches := preload("res://hood_modloader/core_patches.gd")
 const Gdc := preload("res://hood_modloader/gdc_source.gd")
 const ModGuard := preload("res://hood_modloader/security/mod_guard.gd")
 const Classic := preload("res://hood_modloader/classic_mods.gd")
+const Universal := preload("res://hood_modloader/compat/universal.gd")
+const Overlay := preload("res://hood_modloader/compat/overlay.gd")
+const GmlBridge := preload("res://hood_modloader/compat/gml/bridge.gd")
 const CACHE := "user://hood_cache"
 const BOOT_MARKER := CACHE + "/boot_marker"
 const DISABLED_PATCHES := CACHE + "/disabled_patches.json"
@@ -51,6 +56,28 @@ var hood = null
 var net = null
 ## Optional auto-translation of mod texts (autotranslate.gd, off by default).
 var autotr = null
+
+## FPS counter (fps_counter.gd), switched from the game's own SETTINGS ("Show FPS").
+var fps = null
+## "Freeze what you can't see" (perf_freeze.gd), switched from the game's own SETTINGS.
+var freeze = null
+## PSX shadows: low-res, hard-edged sun shadows (psx_shadows.gd), switched from the game's own SETTINGS.
+var psx = null
+## "Lower detail far away": LOD for people and props + far NPC animation rate (far_detail.gd), from the game's SETTINGS.
+var far = null
+## Upscaling (FSR 2 on Vulkan / DirectX 12), switched from the game's own SETTINGS (upscaling.gd).
+var upscale = null
+## Background preload of character models and NPC/vehicle scenes when a game starts (preload_assets.gd).
+var preloader = null
+## Pedestrians dodge cars, more pedestrians and traffic around the players (living_streets.gd, host only).
+var streets = null
+## Proximity voice chat for co-op, hold V (voice_chat.gd, Steam voice), switched from the game's own SETTINGS.
+var voice = null
+var _world_ready_at := 0
+## Core patch "idle_throttle": empty storage and sleeping props run their physics check 1 frame in 4.
+var idle_throttle := true
+## Cache key of the overlay pack (replacement and Godot Mod Loader mods' files), "" if none.
+var overlay_key := ""
 
 var _late_done := false
 var _update_report := {}
@@ -84,7 +111,9 @@ func _init() -> void:
 	if safe_mode:
 		return
 	var t0 := Time.get_ticks_msec()
+	_mount_mod_packs()
 	_patch_scripts()
+	_start_early()
 	log_info("early phase done in %d ms" % (Time.get_ticks_msec() - t0))
 
 
@@ -102,6 +131,7 @@ func late_init() -> void:
 	if not mods_off:
 		_verify_patches()
 		if not safe_mode:
+			_lock_quality()
 			load_translations(game_dir.path_join("hood_modloader"), "loader")
 			# translations are plain text: load them for every mod that isn't blocked, so the MODS window
 			# shows names and descriptions in the player's language even for mods that are off
@@ -109,7 +139,33 @@ func late_init() -> void:
 				if String(m.get("_dir", "")) != "" and String(m.get("_guard_state", "ok")) != "blocked":
 					load_translations(String(m["_dir"]), String(m["id"]))
 			_compute_updates()
-			autotr = load("res://hood_modloader/autotranslate.gd").new()
+			fps = load("res://hood_modloader/fps_counter.gd").new()
+			fps.loader = self
+			add_child(fps)
+			freeze = load("res://hood_modloader/perf_freeze.gd").new()
+			freeze.loader = self
+			add_child(freeze)
+			psx = load("res://hood_modloader/psx_shadows.gd").new()
+			psx.loader = self
+			add_child(psx)
+			far = load("res://hood_modloader/far_detail.gd").new()
+			far.loader = self
+			add_child(far)
+			upscale = load("res://hood_modloader/upscaling.gd").new()
+			upscale.loader = self
+			add_child(upscale)
+			preloader = load("res://hood_modloader/preload_assets.gd").new()
+			preloader.loader = self
+			add_child(preloader)
+			streets = load("res://hood_modloader/living_streets.gd").new()
+			streets.loader = self
+			add_child(streets)
+			voice = load("res://hood_modloader/voice_chat.gd").new()
+			voice.loader = self
+			add_child(voice)
+			if not voice.available():
+				log_info("voice chat: Steam voice not available (Steam not running?), off")
+			autotr =load("res://hood_modloader/autotranslate.gd").new()
 			autotr.loader = self
 			add_child(autotr)
 			net = load("res://hood_modloader/net_sync.gd").new()
@@ -118,6 +174,12 @@ func late_init() -> void:
 			add_child(net)
 			hood = load("res://hood_modloader/api/hood.gd").new(self)
 			add_child(hood)
+			hood.world_ready.connect(freeze.on_world_ready)
+			hood.world_ready.connect(psx.apply, CONNECT_DEFERRED)
+			hood.world_ready.connect(far.apply, CONNECT_DEFERRED)
+			hood.world_ready.connect(upscale.apply, CONNECT_DEFERRED)
+			hood.world_ready.connect(preloader.start, CONNECT_DEFERRED)
+			hood.world_ready.connect(streets.on_world_ready, CONNECT_DEFERRED)
 			for m in _sorted(mods):
 				_init_mod(m)
 		_dev_tools()
@@ -174,8 +236,9 @@ func extend_script(child_script_path: String, mod_id := "") -> bool:
 	if parent == null or parent.resource_path == "":
 		log_error("extend_script: %s does not extend a game script by path" % child_script_path, mod_id)
 		return false
-	child.take_over_path(parent.resource_path)
-	log_info("hooked %s <- %s" % [parent.resource_path, child_script_path], mod_id)
+	var parent_path := parent.resource_path   # take_over_path() clears it on the parent
+	child.take_over_path(parent_path)
+	log_info("hooked %s <- %s" % [parent_path, child_script_path], mod_id)
 	return true
 
 
@@ -240,7 +303,199 @@ func extra_gun_views(player: Node) -> Array:
 	return hood.weapons._views_for(player) if hood != null else []
 
 
+## Called by the game's settings block (core patch "settings_fps"): adds "Show FPS" right under VSync,
+## styled like the game's own checkboxes, with its own description on hover.
+## Shadows and draw distance are the loader's: shadows LOW (with PSX shadows and the reach fix on top) and draw
+## distance ULTRA. Set at every start; the game's two rows are hidden from its SETTINGS.
+const LOCKED_SHADOWS := 1          # ShadowQuality.LOW
+const LOCKED_VIEW := 320.0         # GameConfig.VIEW_DISTANCES ULTRA
+
+
+func _lock_quality() -> void:
+	var cfg := get_node_or_null(^"/root/GameConfig")
+	if cfg == null:
+		return
+	if int(cfg.get("shadows")) != LOCKED_SHADOWS:
+		cfg.set("shadows", LOCKED_SHADOWS)
+	if not is_equal_approx(float(cfg.get("view_distance")), LOCKED_VIEW):
+		cfg.set("view_distance", LOCKED_VIEW)
+	log_info("quality locked: shadows LOW, draw distance ULTRA")
+
+
+func settings_fps_row(block: Node) -> void:
+	for row_name in ["ShadowsRow", "ViewDistRow"]:
+		var row := block.find_child(row_name, true, false) as Control
+		if row != null:
+			row.visible = false
+	if fps == null:
+		return
+	var vsync := block.get("vsync_check") as CheckBox
+	if vsync == null:
+		log_error("settings: VSync checkbox not found, Show FPS not added")
+		return
+	var check := vsync.duplicate(0) as CheckBox
+	check.name = "HoodFpsCheck"
+	check.unique_name_in_owner = false
+	check.text = "Show FPS"
+	check.set_pressed_no_signal(bool(fps.enabled))
+	check.toggled.connect(func(on: bool) -> void: fps.set_enabled(on))
+	vsync.add_sibling(check)
+	if block.has_method(&"_hook_hover"):
+		block.call(&"_hook_hover", check, tr_text("Show FPS"),
+			tr_text("Shows the frame rate (frames per second) in the top-right corner of the screen. Added by HOOD Mod Loader."))
+	if freeze == null:
+		return
+	var fz := vsync.duplicate(0) as CheckBox
+	fz.name = "HoodFreezeCheck"
+	fz.unique_name_in_owner = false
+	fz.text = "Freeze what you can't see"
+	fz.set_pressed_no_signal(bool(freeze.enabled))
+	fz.toggled.connect(func(on: bool) -> void: freeze.set_enabled(on))
+	check.add_sibling(fz)
+	if block.has_method(&"_hook_hover"):
+		block.call(&"_hook_hover", fz, tr_text("Freeze what you can't see"),
+			tr_text("People, cars and objects out of view pause right where they are and carry on when you can see them "
+				+ "again. People and cars only vanish after 30 seconds in a row behind a building. Helps a lot on weak "
+				+ "computers. Works in co-op too. Added by HOOD Mod Loader."))
+	if psx == null:
+		return
+	var ps := vsync.duplicate(0) as CheckBox
+	ps.name = "HoodPsxShadowsCheck"
+	ps.unique_name_in_owner = false
+	ps.text = "PSX shadows"
+	ps.set_pressed_no_signal(bool(psx.enabled))
+	ps.toggled.connect(func(on: bool) -> void: psx.set_enabled(on))
+	fz.add_sibling(ps)
+	if block.has_method(&"_hook_hover"):
+		block.call(&"_hook_hover", ps, tr_text("PSX shadows"),
+			tr_text("Low-resolution, hard-edged shadows that match the game's PSX look and are lighter to draw. "
+				+ "The Shadows setting still decides how far they reach. Added by HOOD Mod Loader."))
+	if far == null:
+		return
+	var fd := vsync.duplicate(0) as CheckBox
+	fd.name = "HoodFarDetailCheck"
+	fd.unique_name_in_owner = false
+	fd.text = "Lower detail far away"
+	fd.set_pressed_no_signal(bool(far.enabled))
+	fd.toggled.connect(func(on: bool) -> void: far.set_enabled(on))
+	ps.add_sibling(fd)
+	if block.has_method(&"_hook_hover"):
+		block.call(&"_hook_hover", fd, tr_text("Lower detail far away"),
+			tr_text("Far people and props switch to simpler models sooner, and far people animate at fewer frames "
+				+ "per second, PSX style. Buildings, crowds, traffic and draw distance stay as the game has them. "
+				+ "Added by HOOD Mod Loader."))
+	if voice != null:
+		var vc := vsync.duplicate(0) as CheckBox
+		vc.name = "HoodVoiceCheck"
+		vc.unique_name_in_owner = false
+		vc.text = "Voice chat (hold V to talk)"
+		vc.set_pressed_no_signal(bool(voice.enabled))
+		vc.toggled.connect(func(on: bool) -> void: voice.set_enabled(on))
+		fd.add_sibling(vc)
+		if block.has_method(&"_hook_hover"):
+			block.call(&"_hook_hover", vc, tr_text("Voice chat (hold V to talk)"),
+				tr_text("In co-op, hold V to talk. Other players hear you from your character, quieter the farther "
+					+ "away they are. Uses Steam's voice and the microphone chosen in Steam. Only players with HOOD Mod "
+					+ "Loader hear it. Added by HOOD Mod Loader."))
+	if upscale == null:
+		return
+	# a row of buttons styled like the game's own (its SettingRows helper, loaded here: late phase only)
+	var rows = load("res://scripts/ui/setting_rows.gd")
+	var row: HBoxContainer = rows.row(tr_text("Upscaling (FSR)"), "HoodUpscaleRow")
+	var box := HBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(box)
+	var labels := []
+	for l in upscale.LABELS:
+		labels.append(tr_text(l))
+	var held := {}   # lambdas capture locals by value: the buttons go in a dictionary they can see
+	held["b"] = rows.presets(box, labels, "Upscale_", func(i: int) -> void:
+		upscale.set_level(i)
+		rows.light(held["b"], upscale.level))
+	rows.light(held["b"], upscale.level)
+	fd.add_sibling(row)
+	if block.has_method(&"_hook_hover"):
+		block.call(&"_hook_hover", row, tr_text("Upscaling (FSR)"),
+			tr_text("Renders the 3D scene at a lower resolution and rebuilds it with AMD FSR 2. Helps on dedicated "
+				+ "graphics cards at high resolutions; on integrated graphics it can cost FPS. Needs Vulkan or "
+				+ "DirectX 12 (Graphics API); on OpenGL it is simple scaling. Added by HOOD Mod Loader."))
+
+
+## Core patch "ped_spawn" (pedestrian_path.gd next_offset): pedestrians appear where nobody is looking. Picks one
+## of the path's spawn slots that is out of every player's view and not right next to the local player.
+## -1 = let the game pick as usual (no camera yet, or every slot can be seen).
+func ped_spawn_offset(path: Node) -> float:
+	if not path.is_inside_tree():
+		return -1.0
+	var cam := path.get_viewport().get_camera_3d()
+	var span := float(path.call("length"))
+	if cam == null or span < 0.05:
+		return -1.0
+	var views := _player_views(cam)
+	var slots := maxi(int(path.call("target_count")), 1)
+	var first := randi() % slots
+	for k in slots:
+		var off := (float((first + k) % slots) + 0.37) / float(slots) * span
+		var at: Vector3 = path.call("sample_offset", off)
+		if at.distance_to(cam.global_position) >= 10.0 and not _in_views(views, at):
+			return off
+	return -1.0
+
+
+## Every player's eye as [position, forward, cos(half view angle)]: the local camera (its FOV + a margin) and each
+## other player's head (85 degrees either side).
+func _player_views(cam: Camera3D) -> Array:
+	var views: Array = [[cam.global_position, -cam.global_transform.basis.z, cos(deg_to_rad(cam.fov * 0.9 + 20.0))]]
+	for pl in get_tree().get_nodes_in_group(&"player"):
+		var eye := (pl as Node).get_node_or_null(^"CameraPivot/Head") as Node3D
+		if eye == null and pl is Node3D:
+			eye = pl
+		if eye != null and eye.global_position.distance_to(cam.global_position) > 1.0:
+			views.append([eye.global_position, -eye.global_transform.basis.z, cos(deg_to_rad(85.0))])
+	return views
+
+
+static func _in_views(views: Array, at: Vector3) -> bool:
+	for v in views:
+		var d: float = (at - v[0]).length()
+		if d < 6.0 or (v[1] as Vector3).dot((at - v[0]) / maxf(d, 0.001)) > float(v[2]):
+			return true
+	return false
+
+
+## Core patches "traffic_unstick" / "traffic_view" (vehicle.gd): could any player see `at`? A stuck car is only put
+## back on its lane, and a car at a road's end only jumps to its start, while nobody can. The game draws the world
+## in a SubViewport, so the camera is looked up from `node`; no camera = treat as seen.
+func point_seen(node: Node3D, at: Vector3) -> bool:
+	var cam := node.get_viewport().get_camera_3d()
+	return cam == null or _in_views(_player_views(cam), at)
+
+
+## Core patch "traffic_view" (mavs_traffic_path.gd next_offset): a new car only appears out of every player's view and
+## at least 10 m from the camera. Free for the first seconds of a session, so the streets aren't empty at the start.
+func traffic_slot_free(path: Node3D, off: float) -> bool:
+	if Time.get_ticks_msec() - _world_ready_at < 10000:
+		return true
+	var cam := path.get_viewport().get_camera_3d()
+	if cam == null:
+		return true
+	var at: Vector3 = path.call("sample_offset", off)
+	return at.distance_to(cam.global_position) >= 10.0 and not _in_views(_player_views(cam), at)
+
+
+## Core patch "ped_spawn" (pedestrian_path.gd wants_spawn): while every spawn slot of a path can be seen, its next
+## pedestrian waits until someone looks away (it then appears where nobody is looking). Free for the first seconds
+## of a session, so the streets aren't empty when the game starts.
+func ped_spawn_allowed(path: Node) -> bool:
+	if Time.get_ticks_msec() - _world_ready_at < 10000:
+		return true
+	if not path.is_inside_tree() or path.get_viewport().get_camera_3d() == null:
+		return true
+	return ped_spawn_offset(path) >= 0.0
+
+
 func world_ready(world: Node) -> void:
+	_world_ready_at = Time.get_ticks_msec()
 	if hood != null:
 		hood.world._on_world_ready(world)
 
@@ -493,6 +748,7 @@ func _mods_disabled() -> bool:
 
 func _discover() -> void:
 	var found: Array[Dictionary] = []
+	var unpacked_in_use := {}
 	for root in [game_dir.path_join("mods"), "user://mods"]:
 		var dir := DirAccess.open(root)
 		if dir == null:
@@ -500,47 +756,27 @@ func _discover() -> void:
 		var files := Array(dir.get_files())
 		files.sort()
 		for f: String in files:
-			if not f.get_extension().to_lower() in ["pck", "zip"]:
+			var ext := f.get_extension().to_lower()
+			if not ext in ["pck", "zip"]:
 				continue
 			var pack_path: String = root.path_join(f)
-			# Mod Guard: check the pack BEFORE mounting it (mounting makes its scripts loadable)
-			var is_zip := f.get_extension().to_lower() == "zip"
-			var pre: Dictionary = ModGuard.zip_manifest(pack_path) if is_zip else {}
-			var declared: Array = pre.get("permissions", []) if pre.get("permissions") is Array else []
-			var scan: Dictionary = ModGuard.scan_zip(pack_path, declared) if is_zip else ModGuard.scan_pck(pack_path, declared)
-			var pack_id := String(pre.get("id", f.get_basename()))
-			if not _guard_allows(pack_id, scan):
-				var held := pre.duplicate()
-				held.merge({"id": pack_id, "name": pre.get("name", f), "version": pre.get("version", "?"), "entry": ""})
-				held["_dir"] = ""
-				held["_source"] = pack_path
-				held["_guard"] = scan
-				found.append(held)
+			if ext == "pck":
+				_discover_pack(pack_path, f, f.get_basename(), found)
 				continue
-			if not mount_pack(pack_path):
-				continue
-			var m := _read_manifest("res://mods/%s/%s" % [f.get_basename(), MANIFEST])
-			if m.is_empty():
-				m = {"id": f.get_basename(), "name": f, "version": "?", "entry": ""}
-			m["_dir"] = "res://mods/%s" % f.get_basename()
-			m["_source"] = pack_path
-			m["_guard"] = scan
-			found.append(m)
+			var pack_name := Universal.zip_pack_name(pack_path)
+			if pack_name != "":
+				_discover_pack(pack_path, f, pack_name, found)   # a HOOD Mod Loader pack: mounted as it is
+			else:
+				# any other zip: a mod as it was downloaded. Unpacked once, then looked at like a folder.
+				unpacked_in_use[Universal.unpacked_name(pack_path)] = true
+				_discover_zip(pack_path, f, found)
 		var dirs := Array(dir.get_directories())
 		dirs.sort()
 		for d: String in dirs:
 			var mod_dir: String = root.path_join(d)
-			var m := _read_manifest(mod_dir.path_join(MANIFEST))
-			if m.is_empty():
-				# no mod.json: maybe a classic mod made to sit next to HOOD.exe with its own override.cfg
-				m = Classic.detect(mod_dir, d)
-				if m.is_empty():
-					continue
-			m["_dir"] = mod_dir
-			m["_source"] = mod_dir
-			var declared: Array = m.get("permissions", []) if m.get("permissions") is Array else []
-			m["_guard"] = ModGuard.scan_dir(mod_dir, declared)
-			found.append(m)
+			if _discover_dir(mod_dir, d, mod_dir, found) == 0:
+				log_info("folder mods/%s: nothing the loader can use inside, ignored" % d)
+	Universal.clean_unpacked(unpacked_in_use)
 	var seen := {}
 	for m in found:
 		if seen.has(m["id"]):
@@ -559,6 +795,134 @@ func _discover() -> void:
 	log_info("found %d mod(s): %s" % [mods.size(), ", ".join(names)])
 	# classic mods: their files go next to HOOD.exe while they are on (and leave when they are off)
 	Classic.sync(game_dir, mods, log_info, log_error)
+
+
+## A HOOD Mod Loader .pck/.zip pack: checked by Mod Guard BEFORE mounting (mounting makes its scripts loadable).
+func _discover_pack(pack_path: String, f: String, pack_name: String, found: Array[Dictionary]) -> void:
+	var is_zip := f.get_extension().to_lower() == "zip"
+	var pre: Dictionary = ModGuard.zip_manifest(pack_path) if is_zip else {}
+	var declared: Array = pre.get("permissions", []) if pre.get("permissions") is Array else []
+	var scan: Dictionary = ModGuard.scan_zip(pack_path, declared) if is_zip else ModGuard.scan_pck(pack_path, declared)
+	var pack_id := String(pre.get("id", pack_name))
+	if not _guard_allows(pack_id, scan):
+		var held := pre.duplicate()
+		held.merge({"id": pack_id, "name": pre.get("name", f), "version": pre.get("version", "?"), "entry": ""})
+		held["_dir"] = ""
+		held["_source"] = pack_path
+		held["_guard"] = scan
+		found.append(held)
+		return
+	if not mount_pack(pack_path):
+		return
+	var m := _read_manifest("res://mods/%s/%s" % [pack_name, MANIFEST])
+	if m.is_empty():
+		m = {"id": pack_name, "name": f, "version": "?", "entry": ""}
+	m["_dir"] = "res://mods/%s" % pack_name
+	m["_source"] = pack_path
+	m["_guard"] = scan
+	found.append(m)
+
+
+## A zip as downloaded: Mod Guard checks it first (a zip with programs inside is never unpacked), then it is
+## unpacked to user://hood_mods/unpacked/ and looked at like a folder.
+func _discover_zip(zip_path: String, f: String, found: Array[Dictionary]) -> void:
+	var held := {}
+	var check := func() -> bool:
+		var scan: Dictionary = ModGuard.scan_zip(zip_path, [])
+		if String(scan.get("verdict", "")) != "blocked":
+			return true
+		var title := Classic.clean_name(f.get_basename())
+		held.merge({"id": Classic._slug(title), "name": title, "version": "?", "entry": "", "_dir": "",
+			"_source": zip_path, "_guard": scan})
+		return false
+	var dir := Universal.unpack(zip_path, check, log_error)
+	if dir == "":
+		if not held.is_empty():
+			found.append(held)
+		return
+	if _discover_dir(dir, f.get_basename(), zip_path, found) == 0:
+		log_error("%s: nothing the loader can use was found inside" % f)
+
+
+## Every mod a folder holds (see compat/universal.gd), checked by Mod Guard. Returns how many.
+func _discover_dir(mod_dir: String, folder: String, source: String, found: Array[Dictionary]) -> int:
+	var list := Universal.detect(mod_dir, folder, game_dir, log_error)
+	for m: Dictionary in list:
+		m["_source"] = source
+		var declared: Array = m.get("permissions", []) if m.get("permissions") is Array else []
+		m["_guard"] = ModGuard.scan_dir(String(m.get("_scan_dir", m["_dir"])), declared)
+		m.erase("_scan_dir")
+		found.append(m)
+	return list.size()
+
+
+## Early phase: mounts the .pck packs inside mod folders, applies classic mods' override.cfg settings and
+## builds/mounts the overlay pack (replacement mods' and Godot Mod Loader mods' files over res://).
+func _mount_mod_packs() -> void:
+	var entries: Array = []
+	for m in _sorted(mods):
+		if not bool(m.get("enabled", true)) or m.has("_guard_stop"):
+			continue
+		var id := String(m["id"])
+		for p in m.get("_packs", []):
+			mount_pack(String(p), id)
+		if m.has("_classic"):
+			Classic.apply_settings(m, log_info, log_error)
+		if m.has("_replace"):
+			var r: Dictionary = m["_replace"]
+			entries.append({"mod": id, "root": r["root"], "prefix": r.get("prefix", ""), "files": r["files"]})
+		if m.has("_gml"):
+			var files: Array = []
+			for rel in Universal.walk(String(m["_dir"])):
+				if not rel.get_extension().to_lower() in Universal.DOC_EXT:
+					files.append(rel)
+			entries.append({"mod": id, "root": m["_dir"], "prefix": String(m["_gml"]["res"]).trim_prefix("res://") + "/",
+				"files": files, "gml": true})
+	if entries.is_empty():
+		return
+	var ov := Overlay.new()
+	ov.log_info = log_info
+	ov.log_error = log_error
+	var pck := game_dir.path_join("HOOD.pck")
+	overlay_key = ov.build_and_mount(entries, "%s|%d:%d" % [VERSION, FileAccess.get_modified_time(pck), _file_size(pck)])
+
+
+## Early phase, after the patches: starts what must run before the game's own autoloads, as it would without
+## the loader: Godot Mod Loader mods (their mod_main.gd) and classic mods' [autoload_prepend] scripts.
+func _start_early() -> void:
+	GmlBridge.core = self
+	for m in mods:
+		if m.has("_gml"):
+			GmlBridge.mods[String(m["id"])] = m
+	for m in _sorted(mods):
+		if not bool(m.get("enabled", true)) or m.has("_guard_stop"):
+			continue
+		if m.has("_gml"):
+			_start_gml(m)
+		elif m.has("_classic"):
+			_start_classic(m, true)
+
+
+func _start_gml(m: Dictionary) -> void:
+	var id := String(m["id"])
+	for dep in m.get("dependencies", []):
+		if _state_of(dep) != "loaded":
+			m["_state"] = "error: dependency '%s' not loaded" % dep
+			log_error(m["_state"], id)
+			return
+	var path := String(m["_gml"]["res"]).path_join("mod_main.gd")
+	var script := load(path) as GDScript
+	if script == null or not script.can_instantiate():
+		m["_state"] = "error: cannot compile " + path
+		log_error(m["_state"] + " (the GDScript error is just above in godot.log)", id)
+		return
+	m["_state"] = "loaded"
+	var inst: Object = script.new()
+	if inst is Node:
+		(inst as Node).name = id.validate_node_name()
+		add_child(inst)
+	instances[id] = inst
+	log_info("loaded Godot Mod Loader mod %s v%s by %s" % [m.get("name", id), m.get("version", "?"), m.get("author", "?")], id)
 
 
 ## Turns a mod on/off for the next start (saved per player, overrides "enabled" in mod.json).
@@ -599,7 +963,8 @@ func _patch_scripts() -> void:
 
 	var pck := game_dir.path_join("HOOD.pck")
 	var stamp := "%d:%d" % [FileAccess.get_modified_time(pck), _file_size(pck)]
-	var key := "%s|%s|%s" % [VERSION, stamp, JSON.stringify(all).sha256_text()]
+	# the overlay can replace a script that also gets patched: its key is part of the patch cache's
+	var key := "%s|%s|%s|%s" % [VERSION, stamp, overlay_key, JSON.stringify(all).sha256_text()]
 	var patcher := Patcher.new()
 	patcher.log_info = log_info
 	patcher.log_error = log_error
@@ -676,6 +1041,10 @@ func _init_mod(m: Dictionary) -> void:
 		m["_state"] = "disabled"
 		log_info("disabled in mod.json", id)
 		return
+	if m.has("_gml"):
+		if not m.has("_state"):
+			m["_state"] = "error: not started"   # started in the early phase (see _start_gml)
+		return
 	for dep in m.get("dependencies", []):
 		if _state_of(dep) != "loaded":
 			m["_state"] = "error: dependency '%s' not loaded" % dep
@@ -692,7 +1061,11 @@ func _init_mod(m: Dictionary) -> void:
 	var entry: String = m.get("entry", "main.gd")
 	if entry == "":
 		m["_state"] = "loaded"
-		log_info("asset pack %s v%s" % [m.get("name", id), m.get("version", "?")], id)
+		if m.has("_replace"):
+			log_info("replacement mod %s v%s: %d file(s) over the game's" % [m.get("name", id), m.get("version", "?"),
+				(m["_replace"]["files"] as Array).size()], id)
+		else:
+			log_info("asset pack %s v%s" % [m.get("name", id), m.get("version", "?")], id)
 		return
 	var path: String = String(m["_dir"]).path_join(entry)
 	var script := load(path) as GDScript
@@ -713,10 +1086,16 @@ func _init_mod(m: Dictionary) -> void:
 
 ## A classic mod runs through the autoloads its own override.cfg lists: the loader creates them under /root
 ## with the same names (so get_node("/root/Name") works), without touching the game's override.cfg.
-func _start_classic(m: Dictionary) -> void:
+## [autoload_prepend] ones are created in the early phase (early = true), before the game's autoloads.
+func _start_classic(m: Dictionary, early := false) -> void:
 	var id := String(m["id"])
-	var started := PackedStringArray()
+	var started: PackedStringArray = m.get("_started", PackedStringArray())
 	for a in m["_classic"].get("autoloads", []):
+		if (String(a.get("section", "autoload")) == "autoload_prepend") != early:
+			continue
+		if ProjectSettings.has_setting("autoload/" + String(a["name"])):
+			log_error("%s replaces one of the game's own autoloads; that only works by editing override.cfg. "
+				% a["name"] + "It runs next to the game's one instead, so it may not work", id)
 		var path := String(a["path"])
 		var res = load(path)
 		var node: Node = null
@@ -730,8 +1109,11 @@ func _start_classic(m: Dictionary) -> void:
 			log_error("classic autoload %s (%s) could not be created" % [a["name"], path], id)
 			continue
 		node.name = String(a["name"])
-		get_tree().root.add_child.call_deferred(node)
+		(Engine.get_main_loop() as SceneTree).root.add_child.call_deferred(node)
 		started.append(String(a["name"]))
+	m["_started"] = started
+	if early:
+		return
 	m["_state"] = "loaded" if not started.is_empty() or m["_classic"].get("autoloads", []).is_empty() else "error: no autoload could start"
 	log_info("classic mod %s v%s started (%s)" % [m.get("name", id), m.get("version", "?"), ", ".join(started)], id)
 

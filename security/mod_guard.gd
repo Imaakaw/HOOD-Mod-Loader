@@ -42,7 +42,7 @@ const RULES := [
 	["processes", "\\bOS\\s*\\.\\s*(execute|execute_with_pipe|create_process|create_instance|kill|shell_open|shell_show_in_file_manager|set_restart_on_exit)\\b"],
 	["network", "\\b(HTTPRequest|HTTPClient|StreamPeerTCP|StreamPeerTLS|TCPServer|PacketPeerUDP|UDPServer|PacketPeerDTLS|DTLSServer|WebSocketPeer|WebSocketMultiplayerPeer|WebRTCPeerConnection|WebRTCMultiplayerPeer|WebRTCDataChannel|ENetConnection|ENetMultiplayerPeer|ENetPacketPeer|JavaScriptBridge)\\b|\\bIP\\s*\\.\\s*resolve_hostname"],
 	["files", "\\bOS\\s*\\.\\s*(get_environment|set_environment|unset_environment|get_system_dir|get_executable_path|move_to_trash|get_cache_dir|get_config_dir|get_data_dir|read_string_from_stdin|read_buffer_from_stdin)\\b"],
-	["files", "\"(?:[A-Za-z]:[\\\\/]|\\\\\\\\|~[\\\\/]|/(?:Users|home|etc|usr|var|tmp|private|Library|System|bin|opt|mnt|root)\\b)"],
+	["files", "\"(?:[A-Za-z]:[\\\\/]|\\\\\\\\|~[\\\\/]|/(?:Users|home|etc|usr|var|tmp|private|Library|System|bin|opt|mnt)\\b)"],
 	["files", "(?i)%(appdata|localappdata|userprofile|temp|tmp|windir|systemroot|systemdrive|programdata|programfiles|homepath|homedrive|public|comspec|onedrive|username)%|\\$env:|\\.\\.[\\\\/]"],
 	["files", "globalize_path\\s*\\(\\s*\"res://"],
 	["hidden_code", "\\bExpression\\b|\\bGDScript\\s*\\.\\s*new\\b|\\.\\s*source_code\\b|\\b(str_to_var|bytes_to_var_with_objects|dict_to_inst|inst_to_dict)\\b|\\ballow_objects\\b|\\bMarshalls\\b|\\bEngine\\s*\\.\\s*get_singleton\\b|\\bClassDB\\s*\\.\\s*(instantiate|class_call_static)\\b"],
@@ -151,6 +151,11 @@ static func _scan_file(rel: String, bytes: PackedByteArray, findings: Array) -> 
 	if bytes.size() >= 2 and bytes[0] == 0x4D and bytes[1] == 0x5A:   # "MZ": a Windows program, whatever its name
 		findings.append({"perm": "blocked", "file": rel, "line": 0, "text": "Windows program disguised as .%s" % ext})
 		return
+	if ext == "pck":
+		findings.append({"perm": "packs", "file": rel, "line": 0, "text": "packed .pck, contents not checked"})
+		return
+	if rel.get_file().to_lower() == "override.cfg":
+		return   # a classic mod's own override.cfg: Godot never uses it from here; the loader checks the scripts it lists
 	if ext in SKIP_EXT or bytes.size() > MAX_SCAN_BYTES:
 		return
 	if ext == "json" and rel.get_base_dir().get_file() == "lang":
