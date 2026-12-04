@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+- **Auto-translate (built into the loader, off by default):** a switch in the MODS window. Mod texts with no translation
+  for the player's language (not in the mod's `lang/`, not in the game) are translated with Google Translate's free
+  endpoint; texts already in that language are kept (detected language). Mod names/authors, version strings and
+  anything that looks like code or a path are never sent; `%s`/`%d` are protected; results are cached in
+  `user://hood_cache/autotranslate.json`. Only mod texts are sent.
+
 ## 0.8.0
 - **Update notices:** the loader remembers its own version and every mod's version. After an update, the first start
   shows a "What's new" window (after the intro, the splash and the loading screen): the loader's changes for each newer

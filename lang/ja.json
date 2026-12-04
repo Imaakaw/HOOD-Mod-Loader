@@ -54,5 +54,8 @@
 	"HOOD Mod Loader was updated: %s → %s": "HOOD Mod Loader を更新しました：%s → %s",
 	"HOOD Mod Loader %s is installed.": "HOOD Mod Loader %s をインストールしました。",
 	"Mods updated:": "更新されたMOD：",
-	"New mods:": "新しいMOD："
+	"New mods:": "新しいMOD：",
+	"AUTO-TRANSLATE MODS: ON": "MODの自動翻訳：オン",
+	"AUTO-TRANSLATE MODS: OFF": "MODの自動翻訳：オフ",
+	"Uses Google Translate for mod texts that have no translation in your language. Only the mods' texts are sent, never your data.": "あなたの言語の翻訳がないMODのテキストに Google 翻訳を使います。送るのはMODのテキストだけで、あなたのデータは送りません。"
 }

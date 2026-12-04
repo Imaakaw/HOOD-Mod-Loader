@@ -54,5 +54,8 @@
 	"HOOD Mod Loader was updated: %s → %s": "HOOD Mod Loader 已更新：%s → %s",
 	"HOOD Mod Loader %s is installed.": "HOOD Mod Loader %s 已安装。",
 	"Mods updated:": "已更新的模组：",
-	"New mods:": "新模组："
+	"New mods:": "新模组：",
+	"AUTO-TRANSLATE MODS: ON": "自动翻译模组：开",
+	"AUTO-TRANSLATE MODS: OFF": "自动翻译模组：关",
+	"Uses Google Translate for mod texts that have no translation in your language. Only the mods' texts are sent, never your data.": "对没有你的语言翻译的模组文本使用 Google 翻译。只发送模组文本，绝不发送你的数据。"
 }

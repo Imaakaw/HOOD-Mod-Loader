@@ -56,7 +56,7 @@ Got a mod that comes with its own `override.cfg`? Don't copy that file: put the 
 **Check your download:** compare the release's SHA-256 with the one published on the release page:
 
 ```powershell
-Get-FileHash .\HOOD_Mod_Loader_v0.8.0.zip -Algorithm SHA256
+Get-FileHash .\HOOD_Mod_Loader_v0.9.0.zip -Algorithm SHA256
 ```
 
 ## Classic mods: almost any HOOD mod works
@@ -99,6 +99,7 @@ Extras:
 - **Your saves are never touched:** the loader doesn't change save files.
 - **Window title:** HOOD ships with a debug build titled "HOOD (DEBUG)". With the loader the window just says "HOOD".
 - **Update notices:** after you update the loader or a mod, the first start shows a "What's new" window: the loader's changes, mods that were updated (old → new version) and new mods. Offline: the loader only compares the versions it saw last time.
+- **Auto-translate (optional, off by default):** turn it on in the MODS window and mod texts that have no translation in your language are translated with Google Translate. Texts already in your language are left as they are, names and anything that looks like code are never sent, `%s`/`%d` placeholders are kept, and each text is translated once and cached. Only the mods' texts are sent, never your data.
 
 ## Mod Guard: protection against malicious mods
 
@@ -130,7 +131,7 @@ It also checks the code inside `mod.json` patches, `.zip` mods (read without mou
 
 - **Permissions are tied to content:** an allowed mod is remembered with the SHA-256 of all its files. If the mod changes (an update, or someone tampering with it), it is stopped again until you allow the new version.
 - **Scripts outside the loader:** if another tool registered scripts in `override.cfg`, the loader warns you in the log and in the MODS window, because those scripts run outside Mod Guard.
-- **No network:** the loader itself never connects to the internet and never downloads anything.
+- **No network unless you ask:** the loader only goes online if you turn on **auto-translate** (off by default), and then it only sends mod texts to Google Translate. It never downloads code.
 
 > Mod Guard is a strong filter, not a guarantee. Only install mods from people you trust, and read the MODS window before allowing anything.
 
@@ -312,6 +313,7 @@ Hoy no existe otro mod loader para HOOD. Lo que hay es el loader genérico de Go
 - **Mod Guard:** protección contra mods maliciosos. Ningún otro lo tiene.
 - **Extras:** modo seguro si el juego se colgó cargando mods y título de ventana sin "(DEBUG)".
 - **Avisos de actualización:** tras actualizar el loader o un mod, al abrir el juego sale una ventana "Novedades" con lo que cambió, los mods actualizados (versión vieja → nueva) y los mods nuevos. Sin internet: solo compara con las versiones de la última vez.
+- **Traductor automático (opcional, apagado por defecto):** actívalo en la ventana MODS y los textos de mods sin traducción a tu idioma se traducen con Google Translate. Lo que ya está en tu idioma se deja igual, los nombres y lo que parezca código no se envían nunca, los `%s`/`%d` se conservan y cada texto se traduce una sola vez (queda en caché). Solo se envían textos de mods, nunca tus datos.
 
 ### Mod Guard: protección contra mods con virus
 
@@ -324,7 +326,7 @@ Al arrancar, cada mod se revisa **antes** de montar su paquete, aplicar sus parc
 - **PARADO:** no se ejecuta. La ventana MODS dice qué podría hacer, en qué archivo y línea, y si lo avisaba en su `mod.json`. Puedes **PERMITIRLO** (con dos pulsaciones, bajo tu riesgo).
 - **BLOQUEADO:** trae programas o código nativo y no se carga nunca.
 
-**El permiso va atado al contenido exacto** (SHA-256): si el mod cambia, se vuelve a parar hasta que lo permitas otra vez. Si otra herramienta metió scripts en `override.cfg`, el loader te avisa, porque esos scripts no pasan por Mod Guard. El loader nunca se conecta a internet.
+**El permiso va atado al contenido exacto** (SHA-256): si el mod cambia, se vuelve a parar hasta que lo permitas otra vez. Si otra herramienta metió scripts en `override.cfg`, el loader te avisa, porque esos scripts no pasan por Mod Guard. El loader solo se conecta a internet si activas el **traductor automático** (apagado por defecto), y entonces solo envía textos de mods a Google Translate.
 
 > Mod Guard es un filtro fuerte, no una garantía: instala solo mods de gente de confianza.
 

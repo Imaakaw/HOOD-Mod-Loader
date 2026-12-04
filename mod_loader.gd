@@ -13,7 +13,7 @@ extends Node
 ## Dev flags:   files in mods/ named HOOD_DUMP_SOURCES (write readable game scripts to
 ##              %APPDATA%/Godot/app_userdata/HOOD/hood_cache/decompiled) and HOOD_SELFTEST.
 
-const VERSION := "0.8.0"
+const VERSION := "0.9.0"
 const MANIFEST := "mod.json"
 const TAG := "[ModLoader] "
 const Patcher := preload("res://hood_modloader/script_patcher.gd")
@@ -49,6 +49,8 @@ var mods_off := false
 var hood = null
 ## Multiplayer: mod check between players + messages for mods (net_sync.gd, created in late_init).
 var net = null
+## Optional auto-translation of mod texts (autotranslate.gd, off by default).
+var autotr = null
 
 var _late_done := false
 var _update_report := {}
@@ -107,6 +109,9 @@ func late_init() -> void:
 				if String(m.get("_dir", "")) != "" and String(m.get("_guard_state", "ok")) != "blocked":
 					load_translations(String(m["_dir"]), String(m["id"]))
 			_compute_updates()
+			autotr = load("res://hood_modloader/autotranslate.gd").new()
+			autotr.loader = self
+			add_child(autotr)
 			net = load("res://hood_modloader/net_sync.gd").new()
 			net.name = "HoodNet"
 			net.loader = self
@@ -381,7 +386,12 @@ func tr_text(text: String, game_fallback := true) -> String:
 		var table: Dictionary = _i18n.get(key, {})
 		if table.has(text):
 			return String(table[text])
-	return String(TranslationServer.translate(text)) if game_fallback else text
+	if game_fallback:
+		var from_game := String(TranslationServer.translate(text))
+		if from_game != text:
+			return from_game
+	# nothing anywhere: the optional auto-translator (cached, or queued for next time)
+	return autotr.lookup(text) if autotr != null else text
 
 
 ## The game's translator also guesses partial matches for text it doesn't know; put it after the mods'

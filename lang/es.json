@@ -54,5 +54,8 @@
 	"HOOD Mod Loader was updated: %s → %s": "HOOD Mod Loader se actualizó: %s → %s",
 	"HOOD Mod Loader %s is installed.": "HOOD Mod Loader %s está instalado.",
 	"Mods updated:": "Mods actualizados:",
-	"New mods:": "Mods nuevos:"
+	"New mods:": "Mods nuevos:",
+	"AUTO-TRANSLATE MODS: ON": "TRADUCIR MODS AUTOMÁTICAMENTE: SÍ",
+	"AUTO-TRANSLATE MODS: OFF": "TRADUCIR MODS AUTOMÁTICAMENTE: NO",
+	"Uses Google Translate for mod texts that have no translation in your language. Only the mods' texts are sent, never your data.": "Usa Google Translate para los textos de mods que no tienen traducción a tu idioma. Solo se envían los textos de los mods, nunca tus datos."
 }

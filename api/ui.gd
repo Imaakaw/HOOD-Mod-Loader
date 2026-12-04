@@ -318,6 +318,9 @@ func _build_mods_window(box: VBoxContainer, _w: Node) -> void:
 	if loader.net != null:
 		_multiplayer_block(list, loader.net)
 		list.add_child(rule())
+	if loader.autotr != null:
+		_autotranslate_block(list, loader.autotr)
+		list.add_child(rule())
 	if loader.mods.is_empty():
 		list.add_child(text("No mods installed. Put them in the mods folder.", true))
 	for m: Dictionary in loader.mods:
@@ -533,3 +536,17 @@ func _loading_screen_up(tree: SceneTree) -> bool:
 		if n.has_method("is_active") and bool(n.call("is_active")):
 			return true
 	return false
+
+
+func _autotranslate_block(list: VBoxContainer, at) -> void:
+	var b := button("", func() -> void: pass, UIThemeLegacy.FONT_MD)
+	var note := text("", true)
+	var paint := func() -> void:
+		b.text = _t("AUTO-TRANSLATE MODS: ON" if at.enabled else "AUTO-TRANSLATE MODS: OFF")
+		note.text = _t("Uses Google Translate for mod texts that have no translation in your language. Only the mods' texts are sent, never your data.")
+	paint.call()
+	b.pressed.connect(func() -> void:
+		at.set_enabled(not at.enabled)
+		paint.call())
+	list.add_child(b)
+	list.add_child(note)

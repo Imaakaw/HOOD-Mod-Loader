@@ -124,5 +124,43 @@
 		"tr": [
 			"Kendi override.cfg dosyası olan klasik modlar (WAF Core gibi) mods klasöründen çalışır."
 		]
+	},
+	"0.9.0": {
+		"en": [
+			"Auto-translate (off by default, MODS window): mod texts with no translation in your language are translated with Google Translate. Texts already in your language are left as they are."
+		],
+		"es": [
+			"Traductor automático (apagado por defecto, ventana MODS): los textos de mods sin traducción a tu idioma se traducen con Google Translate. Lo que ya está en tu idioma se deja igual."
+		],
+		"ru": [
+			"Автоперевод (по умолчанию выключен, окно МОДЫ): тексты модов без перевода на ваш язык переводятся через Google Переводчик. Тексты на вашем языке не трогаются."
+		],
+		"zh_CN": [
+			"自动翻译（默认关闭，在模组窗口开启）：没有你的语言翻译的模组文本会用 Google 翻译。已经是你的语言的文本保持不变。"
+		],
+		"zh_TW": [
+			"自動翻譯（預設關閉，在模組視窗開啟）：沒有你的語言翻譯的模組文字會用 Google 翻譯。已經是你的語言的文字保持不變。"
+		],
+		"pt_BR": [
+			"Tradução automática (desligada por padrão, janela MODS): textos de mods sem tradução para o seu idioma são traduzidos com o Google Tradutor. O que já está no seu idioma fica igual."
+		],
+		"ja": [
+			"自動翻訳（初期設定はオフ、MODウィンドウで切り替え）：あなたの言語の翻訳がないMODのテキストを Google 翻訳で訳します。すでにあなたの言語のテキストはそのままです。"
+		],
+		"ko": [
+			"자동 번역 (기본 꺼짐, 모드 창): 내 언어 번역이 없는 모드 텍스트를 Google 번역으로 옮깁니다. 이미 내 언어인 텍스트는 그대로 둡니다."
+		],
+		"de": [
+			"Automatische Übersetzung (standardmäßig aus, MODS-Fenster): Mod-Texte ohne Übersetzung in deine Sprache werden mit Google Übersetzer übersetzt. Texte in deiner Sprache bleiben, wie sie sind."
+		],
+		"fr": [
+			"Traduction automatique (désactivée par défaut, fenêtre MODS) : les textes de mods sans traduction dans ta langue sont traduits avec Google Traduction. Ce qui est déjà dans ta langue reste tel quel."
+		],
+		"it": [
+			"Traduzione automatica (spenta di default, finestra MOD): i testi delle mod senza traduzione nella tua lingua vengono tradotti con Google Traduttore. Quelli già nella tua lingua restano uguali."
+		],
+		"tr": [
+			"Otomatik çeviri (varsayılan kapalı, MODLAR penceresi): dilinde çevirisi olmayan mod metinleri Google Çeviri ile çevrilir. Zaten senin dilinde olan metinlere dokunulmaz."
+		]
 	}
 }

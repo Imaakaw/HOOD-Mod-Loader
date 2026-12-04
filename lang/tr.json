@@ -54,5 +54,8 @@
 	"HOOD Mod Loader was updated: %s → %s": "HOOD Mod Loader güncellendi: %s → %s",
 	"HOOD Mod Loader %s is installed.": "HOOD Mod Loader %s kurulu.",
 	"Mods updated:": "Güncellenen modlar:",
-	"New mods:": "Yeni modlar:"
+	"New mods:": "Yeni modlar:",
+	"AUTO-TRANSLATE MODS: ON": "MODLARI OTOMATİK ÇEVİR: AÇIK",
+	"AUTO-TRANSLATE MODS: OFF": "MODLARI OTOMATİK ÇEVİR: KAPALI",
+	"Uses Google Translate for mod texts that have no translation in your language. Only the mods' texts are sent, never your data.": "Dilinde çevirisi olmayan mod metinleri için Google Çeviri'yi kullanır. Sadece modların metinleri gönderilir, asla senin verilerin."
 }
