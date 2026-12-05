@@ -35,7 +35,11 @@ const SKIP_WORDS := ["police", "cop", "chase", "mission", "heist", "gang", "robb
 	"player", "viewmodel", "camera", "director", "quest", "tutorial", "taxi_fare", "explosion", "radio", "nav",
 	"spawner", "manager", "stream"]
 ## Objects (not people or cars) that may be paused: only the game's physical props, by script folder or file.
-const WORLD_OBJECT_DIRS := ["res://scripts/props/", "res://scripts/ProductProduce/"]
+const WORLD_OBJECT_DIRS := ["res://scripts/props/"]
+## Props whose processing is game logic on the host (money printing, plants growing, cooking, crafting, casino games,
+## dropped items despawning, loot refills...): pausing them would stop the economy while nobody looks. Never paused.
+const KEEP_RUNNING := ["productproduce", "money_printer", "printer_table", "zakaria", "crafting", "kitchen",
+	"microwave", "grinder", "chute", "casino", "billiard", "/atm.", "item_pickup", "dumpster", "irrigation"]
 const WORLD_OBJECT_FILES := ["res://scripts/gameplay/storage_volume.gd"]
 const START_DELAY := 15.0      # seconds after a world is ready before anything is touched (it's still loading)
 
@@ -126,23 +130,33 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if now < _start_at:
 		return
+	var dedicated := DisplayServer.get_name() == "headless"
 	var cam := _world.get_viewport().get_camera_3d()
-	if cam == null:
+	if cam == null and not dedicated:
 		return
 	if now >= _players_at:
 		_players_at = now + 300
 		_refresh_others()
-	var cpos := cam.global_position
-	var fwd := -cam.global_transform.basis.z
-	var aspect := 16.0 / 9.0
-	var vp := _world.get_viewport()
-	if vp is SubViewport and (vp as SubViewport).size.y > 0:
-		aspect = float((vp as SubViewport).size.x) / float((vp as SubViewport).size.y)
-	var half := rad_to_deg(atan(tan(deg_to_rad(cam.fov * 0.5)) * aspect))
-	var in_cos := cos(deg_to_rad(minf(half + MARGIN_DEG, 179.0)))
-	var wake_cos := cos(deg_to_rad(minf(half + WAKE_MARGIN_DEG, 179.0)))
-	var space := cam.get_world_3d().direct_space_state
-	var rays := RAYS_PER_FRAME
+	# A dedicated host has no player camera. Use every connected player's view and never
+	# hide entities globally on the server; clients apply their own local visibility culling.
+	var cpos := Vector3.ZERO
+	var fwd := Vector3.ZERO
+	var in_cos := -1.0
+	var wake_cos := -1.0
+	var space: PhysicsDirectSpaceState3D = null
+	var rays := 0
+	if not dedicated:
+		cpos = cam.global_position
+		fwd = -cam.global_transform.basis.z
+		var aspect := 16.0 / 9.0
+		var vp := _world.get_viewport()
+		if vp is SubViewport and (vp as SubViewport).size.y > 0:
+			aspect = float((vp as SubViewport).size.x) / float((vp as SubViewport).size.y)
+		var half := rad_to_deg(atan(tan(deg_to_rad(cam.fov * 0.5)) * aspect))
+		in_cos = cos(deg_to_rad(minf(half + MARGIN_DEG, 179.0)))
+		wake_cos = cos(deg_to_rad(minf(half + WAKE_MARGIN_DEG, 179.0)))
+		space = cam.get_world_3d().direct_space_state
+		rays = RAYS_PER_FRAME
 	_budget = CHANGES_PER_FRAME
 	# people and cars: a slice per frame, line of sight within the ray budget
 	for k in mini(MOVERS_PER_FRAME, _movers.size()):
@@ -159,33 +173,42 @@ func _process(_delta: float) -> void:
 		var node := m as Node3D
 		var st: Array = _st[node]
 		var pos := node.global_position
-		var d := cpos.distance_to(pos)
-		var asleep: bool = st[HIDDEN] or st[PAUSED]
-		var in_view := fwd.dot((pos - cpos) / maxf(d, 0.001)) > (wake_cos if asleep else in_cos)
-		var seen := d < NEAR
-		st[OCCL] = false
-		if not seen and in_view:
-			if rays >= 2:
-				rays -= 2
-				st[LOS] = _line_of_sight(space, cpos, node)
-			seen = st[LOS]
-			st[OCCL] = not seen
-		if seen:
-			st[SEEN] = now
-		var any := seen or (not _others.is_empty() and _seen_by_others(pos))
+		var seen := false
+		if dedicated:
+			seen = not _others.is_empty() and _seen_by_others(pos)
+			st[OCCL] = false
+			st[OCC_SINCE] = 0
+			if st[HIDDEN]:
+				_show(node, st)
+		else:
+			var d := cpos.distance_to(pos)
+			var asleep: bool = st[HIDDEN] or st[PAUSED]
+			var in_view := fwd.dot((pos - cpos) / maxf(d, 0.001)) > (wake_cos if asleep else in_cos)
+			seen = d < NEAR
+			st[OCCL] = false
+			if not seen and in_view:
+				if rays >= 2:
+					rays -= 2
+					st[LOS] = _line_of_sight(space, cpos, node)
+					seen = st[LOS]
+					st[OCCL] = not seen
+			if seen:
+				st[SEEN] = now
+			# vanishing: ONLY after OCCLUDED_GRACE seconds in a row behind a structure
+			if st[OCCL]:
+				if int(st[OCC_SINCE]) == 0:
+					st[OCC_SINCE] = now
+			else:
+				st[OCC_SINCE] = 0
+			if not st[OCCL]:
+				_show(node, st)
+			elif not st[HIDDEN] and now - int(st[OCC_SINCE]) >= OCCLUDED_GRACE * 1000.0:
+				_hide(node, st)
+		var any := seen
+		if not dedicated:
+			any = seen or (not _others.is_empty() and _seen_by_others(pos))
 		if any:
 			st[ANY_SEEN] = now
-		# vanishing: ONLY after OCCLUDED_GRACE seconds in a row behind a structure; anything else shows it again
-		if st[OCCL]:
-			if int(st[OCC_SINCE]) == 0:
-				st[OCC_SINCE] = now
-		else:
-			st[OCC_SINCE] = 0
-		if not st[OCCL]:
-			_show(node, st)
-		elif not st[HIDDEN] and now - int(st[OCC_SINCE]) >= OCCLUDED_GRACE * 1000.0:
-			_hide(node, st)
-		if any:
 			_resume(node, st)
 		elif not st[PAUSED] and now - int(st[ANY_SEEN]) > OUT_GRACE * 1000.0 and now - int(st[BORN]) > SPAWN_GRACE * 1000.0:
 			_pause(node, st)
@@ -204,14 +227,17 @@ func _process(_delta: float) -> void:
 		var node := o as Node3D
 		var st: Array = _st[node]
 		var pos := node.global_position
-		var d := cpos.distance_to(pos)
-		var any := d < NEAR or fwd.dot((pos - cpos) / maxf(d, 0.001)) > (wake_cos if st[PAUSED] else in_cos) 			or (not _others.is_empty() and _seen_by_others(pos))
+		var any: bool
+		if dedicated:
+			any = not _others.is_empty() and _seen_by_others(pos)
+		else:
+			var d := cpos.distance_to(pos)
+			any = d < NEAR or fwd.dot((pos - cpos) / maxf(d, 0.001)) > (wake_cos if st[PAUSED] else in_cos) or (not _others.is_empty() and _seen_by_others(pos))
 		if any:
 			st[ANY_SEEN] = now
 			_resume(node, st)
 		elif not st[PAUSED] and now - int(st[ANY_SEEN]) > OUT_GRACE * 1000.0:
 			_pause(node, st)
-
 
 func _forget(n) -> void:
 	if _st.has(n):
@@ -349,7 +375,7 @@ func _consider(n: Node) -> void:
 	if not _skip_cache.has(path):
 		var low := path.to_lower()
 		var skip := false
-		for w in SKIP_WORDS:
+		for w in SKIP_WORDS + KEEP_RUNNING:
 			if low.contains(w):
 				skip = true
 				break

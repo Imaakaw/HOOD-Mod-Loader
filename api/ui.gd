@@ -27,7 +27,8 @@ const ModWindow := preload("res://hood_modloader/api/mod_window.gd")
 
 var hood
 var _node_hooks: Array = []     # [{match, cb}]
-var _menu_buttons: Array = []   # [{label, cb, accent, mod}]
+var _menu_buttons: Array = []   # [{label, cb, accent, mod, after}]
+var _main_menu: Node
 var _windows := {}              # id -> {title, build, opts}
 var _hud_parts: Array = []      # [{make, mod}]
 
@@ -74,8 +75,13 @@ func on_window(window_id: StringName, callback: Callable) -> void:
 			callback.call(w))
 
 
-func add_menu_button(label: String, callback: Callable, mod_id := "", accent := false) -> void:
-	_menu_buttons.append({"label": label, "cb": callback, "accent": accent, "mod": mod_id})
+## `after`: name of the main menu row to go under (e.g. "PlayRow"); empty = just above QUIT.
+func add_menu_button(label: String, callback: Callable, mod_id := "", accent := false, after := "") -> void:
+	var entry := {"label": label, "cb": callback, "accent": accent, "mod": mod_id, "after": after}
+	_menu_buttons.append(entry)
+	# Mods can register their buttons after attach() has already decorated the live menu.
+	if is_instance_valid(_main_menu) and _main_menu.has_meta(&"hood_decorated"):
+		_add_menu_button(_main_menu, entry)
 
 
 func add_hud(make: Callable, mod_id := "") -> void:
@@ -218,6 +224,7 @@ func _when_ready(n: Node, cb: Callable) -> void:
 
 
 func _decorate_main_menu(menu) -> void:
+	_main_menu = menu
 	if menu.has_meta(&"hood_decorated"):
 		return
 	menu.set_meta(&"hood_decorated", true)
@@ -232,25 +239,41 @@ func _decorate_main_menu(menu) -> void:
 	if FileAccess.file_exists(hood.loader.game_dir.path_join("mods/HOOD_DUMP_UI")):
 		_dump(quit_row.get_parent(), 0, 3)
 	for entry in _menu_buttons:
-		var row := template.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as Control
-		_strip(row)
-		row.name = "ModRow_" + String(entry["label"]).validate_node_name()
-		var btn: Button = null
-		if credits_btn != null and template.is_ancestor_of(credits_btn):
-			btn = row.get_node_or_null(template.get_path_to(credits_btn)) as Button
-		if btn == null:
-			btn = _first_button(row)
-		if btn == null:
-			hood.log_error("ui: no button inside the menu row template")
-			_dump(template, 0, 3)
-			row.free()
-			continue
-		btn.text = _t(String(entry["label"]))
-		btn.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		quit_row.get_parent().add_child(row)
+		_add_menu_button(menu, entry)
+
+
+func _add_menu_button(menu, entry: Dictionary) -> void:
+	var template := menu.get_node_or_null(^"%CreditsRow") as Control
+	var quit_row := menu.get_node_or_null(^"%QuitRow") as Control
+	var credits_btn := menu.get_node_or_null(^"%CreditsButton") as Button
+	if template == null or quit_row == null:
+		hood.log_error("ui: main menu layout changed, cannot add menu button '%s'" % entry["label"])
+		return
+	var row := template.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS) as Control
+	_strip(row)
+	row.name = "ModRow_" + String(entry["label"]).validate_node_name()
+	var btn: Button = null
+	if credits_btn != null and template.is_ancestor_of(credits_btn):
+		btn = row.get_node_or_null(template.get_path_to(credits_btn)) as Button
+	if btn == null:
+		btn = _first_button(row)
+	if btn == null:
+		hood.log_error("ui: no button inside the menu row template")
+		_dump(template, 0, 3)
+		row.free()
+		return
+	btn.text = _t(String(entry["label"]))
+	btn.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	quit_row.get_parent().add_child(row)
+	var under: Control = null
+	if String(entry.get("after", "")) != "":
+		under = menu.get_node_or_null("%" + String(entry["after"])) as Control
+	if under != null and under.get_parent() == quit_row.get_parent():
+		quit_row.get_parent().move_child(row, under.get_index() + 1)
+	else:
 		quit_row.get_parent().move_child(row, quit_row.get_index())
-		menu._wire_row(row, btn, entry["cb"], entry["accent"])
-		hood.log_info("ui: menu button '%s' added (%s)" % [entry["label"], row.get_path()])
+	menu._wire_row(row, btn, entry["cb"], entry["accent"])
+	hood.log_info("ui: menu button '%s' added (%s)" % [entry["label"], row.get_path()])
 
 
 ## Writes a node subtree to the log (name, class, script, visible) - for finding things to mod.

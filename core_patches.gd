@@ -17,7 +17,13 @@ const SETTINGS_BLOCK := "res://scripts/ui/settings_block.gd"
 const NPC := "res://scripts/npc/npc.gd"
 const VEHICLE := "res://scripts/vehicles/vehicle.gd"
 const TRAFFIC_PATH := "res://scripts/vehicles/mavs_traffic_path.gd"
+const PRINTER_RACK := "res://scripts/props/money_printer_rack.gd"
+const GROW_POT := "res://scripts/ProductProduce/Canabis/canabis_pot.gd"
+const WATER_PUMP := "res://scripts/props/irrigation/water_pump.gd"
+const SPRINKLER := "res://scripts/props/irrigation/water_sprinkler.gd"
 const BOOT := "res://scripts/boot.gd"
+const SAVE_GAME := "res://scripts/autoload/save_game.gd"
+const PAUSE_WINDOW := "res://scripts/ui/pause_window.gd"
 const PED_PATH := "res://addons/pedestrian_ai/scripts/pedestrian_path.gd"
 const STORAGE := "res://scripts/gameplay/storage_volume.gd"
 const WORLD_PROP := "res://scripts/props/world_prop.gd"
@@ -106,6 +112,21 @@ static func list() -> Array:
 			"find": "const FADE_HOLD := 0.28000000000000003\nconst FADE_DURATION := 1.45",
 			"replace": "const FADE_HOLD := 0.0\nconst FADE_DURATION := 0.35"},
 
+		# ---- dedicated server: consume an explicit launcher flag before normal menu autostart handling.
+		{"feature": "dedicated_server", "script": BOOT, "desc": "dedicated server autostart", "func": "_handle_autostart",
+			"prepend": "if HoodModLoader.start_dedicated_server():\n\treturn true"},
+		{"feature": "dedicated_server", "script": SAVE_GAME, "desc": "parked server actor is not saved", "func": "capture_peer",
+			"prepend": "if WorldRuntime.current != null and WorldRuntime.current.players_root != null:\n"
+				+ "\tvar hood_server_actor := WorldRuntime.current.players_root.get_node_or_null(str(peer_id))\n"
+				+ "\tif hood_server_actor != null and hood_server_actor.is_in_group(&\"hood_server_ghost\"):\n\t\treturn"},
+		{"feature": "dedicated_server", "script": SAVE_GAME, "desc": "skip server actor in full world saves",
+			"find": "\t\tif player == null:\n\t\t\tcontinue",
+			"replace": "\t\tif player == null or player.is_in_group(&\"hood_server_ghost\"):\n\t\t\tcontinue"},
+
+		# Hide the dedicated host card from clients without removing peer 1 from Net.peers.
+		{"feature": "dedicated_server", "script": PAUSE_WINDOW, "desc": "hide dedicated host card", "optional": true,
+			"find": "\tvar ids: Array = Net.peers.keys()\n\tids.sort()",
+			"replace": "\tvar ids: Array = Net.peers.keys()\n\tif HoodModLoader.server_mode != null and HoodModLoader.server_mode.is_dedicated_session():\n\t\tids.erase(1)\n\tids.sort()"},
 		# ---- pedestrians spawn where no player is looking (HoodModLoader.ped_spawn_offset)
 		{"feature": "ped_spawn", "script": PED_PATH, "desc": "spawn slots out of view", "optional": true,
 			"func": "next_offset",
@@ -155,6 +176,30 @@ static func list() -> Array:
 		{"feature": "traffic_view", "script": TRAFFIC_PATH, "desc": "other car slots out of view", "optional": true,
 			"find": "\t\tif _offset_free(off, 7.0) and is_clear_at(sample_offset(off), 7.5):\n",
 			"replace": "\t\tif _offset_free(off, 7.0) and is_clear_at(sample_offset(off), 7.5) and HoodModLoader.traffic_slot_free(self, off):\n"},
+
+		# ---- busy bases in multiplayer (net_relief.gd): printer racks, grow pots and water pumps sent a full reliable
+		#      update to every player on each $1 / sprinkler top-up / 1% of tank; now at most every few seconds, with
+		#      the newest state. "+$" pop-ups and sprinkler effects only for players near them.
+		{"feature": "printer_net", "script": PRINTER_RACK, "desc": "rack state at most every 4 s while printing", "optional": true,
+			"find": "\tif dirty:\n\t\t_broadcast_state()\n",
+			"replace": "\tif dirty:\n\t\tHoodModLoader.relief.send(self, &\"state\", 4000, _broadcast_state)\n"},
+		{"feature": "printer_net", "script": PRINTER_RACK, "desc": "+$ pop-ups for nearby players only", "optional": true,
+			"func": "_notify_print_pops",
+			"prepend": "if HoodModLoader.relief.printer_pops(self, index, count):\n\treturn"},
+		{"feature": "pot_net", "script": GROW_POT, "desc": "sprinkler water synced at most every 5 s", "optional": true,
+			"find": "\twater = clampf(water + amount, 0.0, 100.0)\n\t_broadcast()\n",
+			"replace": "\twater = clampf(water + amount, 0.0, 100.0)\n\tHoodModLoader.relief.send(self, &\"water\", 5000, _broadcast)\n"},
+		{"feature": "pump_net", "script": WATER_PUMP, "desc": "tank level synced at most every 2 s (empty/refilled at once)", "optional": true,
+			"find": "\t\t_rpc_tank.rpc(now)\n",
+			"replace": "\t\tHoodModLoader.relief.send(self, &\"tank\", 0 if (was > 0) != (now > 0) else 2000, _hood_send_tank)\n"},
+		{"feature": "pump_net", "script": WATER_PUMP, "desc": "tank sender", "optional": true,
+			"append": "func _hood_send_tank() -> void:\n\tif multiplayer.multiplayer_peer != null and NetUtil.is_server(self):\n\t\t_rpc_tank.rpc(tank_percent())"},
+		{"feature": "sprinkler_fx", "script": SPRINKLER, "desc": "spray effects only near the camera", "optional": true,
+			"func": "_play_spray",
+			"prepend": "if not HoodModLoader.relief.near_camera(self):\n\treturn"},
+		{"feature": "sprinkler_fx", "script": SPRINKLER, "desc": "far players skip the spray scan", "optional": true,
+			"func": "_spray",
+			"prepend": "if flowing and not NetUtil.is_server(self) and not HoodModLoader.relief.near_camera(self):\n\t_timer.start(SPRAY_SECONDS)\n\tsprays += 1\n\treturn"},
 
 		# ---- idle objects tick 1 physics frame in 4 (spread by instance): empty storage, sleeping physics props.
 		#      Anything held, tracked or awake runs every frame as before.

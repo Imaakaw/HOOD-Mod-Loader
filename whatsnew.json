@@ -171,7 +171,8 @@
 			"\"Lower detail far away\" (game SETTINGS): far people and props simplify sooner and far people animate PSX style.",
 			"Upscaling (FSR 2) in the game's SETTINGS, pedestrians now appear where nobody is looking, and a shorter fade when you enter a game.",
 			"Smarter streets: pedestrians run along their path to get out of the way of cars, crashed traffic backs up and returns to its lane, cars turn at dead ends instead of teleporting, and there are more pedestrians and cars around you (cars never appear in view or on top of each other).",
-			"Voice chat for co-op: hold V to talk, the others hear you from your character (quieter far away). Switch it in the game's SETTINGS. Cars now also brake for you and wait 2 s after you're out of the way."
+			"Voice chat for co-op: hold V to talk, the others hear you from your character (quieter far away). Switch it in the game's SETTINGS. Cars now also brake for you and wait 2 s after you're out of the way.",
+			"Less lag in multiplayer with lots of money printers, grow pots and water pumps. Fixed: printers and plants keep working while nobody is looking at them."
 		],
 		"es": [
 			"Funciona casi cualquier mod: déjalo en la carpeta mods tal cual lo descargaste, aunque sea un .zip. Admite mods de Godot Mod Loader, mods que reemplazan archivos del juego (texturas, sonidos, modelos...) y mods con override.cfg.",
@@ -180,7 +181,8 @@
 			"\"Menos detalle a lo lejos\" (AJUSTES del juego): las personas y props lejanos se simplifican antes y las personas lejanas se animan al estilo PSX.",
 			"Escalado (FSR 2) en los AJUSTES del juego, los peatones ahora aparecen donde nadie está mirando y el fundido al entrar a la partida es más corto.",
 			"Calles más vivas: los peatones corren por su camino para quitarse de delante de los coches, el tráfico que choca da marcha atrás y vuelve a su carril, los coches giran en los callejones en vez de teletransportarse, y hay más peatones y coches a tu alrededor (los coches nunca aparecen a la vista ni uno encima de otro).",
-			"Chat de voz en cooperativo: mantén V para hablar y los demás te oyen desde tu personaje (más bajo de lejos). Se activa en los AJUSTES del juego. Los coches ahora también frenan por ti y esperan 2 s después de que te quitas."
+			"Chat de voz en cooperativo: mantén V para hablar y los demás te oyen desde tu personaje (más bajo de lejos). Se activa en los AJUSTES del juego. Los coches ahora también frenan por ti y esperan 2 s después de que te quitas.",
+			"Menos lag en multijugador con muchas impresoras de dinero, macetas y bombas de agua. Arreglado: las impresoras y las plantas siguen funcionando aunque nadie las mire."
 		],
 		"ru": [
 			"Работает почти любой мод: положите его в папку mods как скачали, даже в .zip. Поддерживаются моды Godot Mod Loader, моды, заменяющие файлы игры (текстуры, звуки, модели...), и моды с override.cfg.",
@@ -188,7 +190,8 @@
 			"Больше производительности, в НАСТРОЙКАХ игры: «Замораживать то, что не видно» (люди и машины вне поля зрения или за зданиями исчезают и замирают на месте; и в кооперативе) и «Тени в стиле PSX» (тени низкого разрешения). Около +18% и +15% FPS в наших тестах.",
 			"«Меньше деталей вдали» (НАСТРОЙКИ игры): далёкие модели упрощаются раньше, а далёкие люди анимируются в стиле PSX.",
 			"Живые улицы: пешеходы бегут по своему пути, чтобы уйти с дороги машин, машины после аварии сдают назад и возвращаются в свою полосу, в тупиках машины поворачивают, а не телепортируются, а вокруг вас больше пешеходов и машин (машины никогда не появляются на виду или друг в друге).",
-			"Голосовой чат в кооперативе: удерживайте V, чтобы говорить, остальные слышат вас от вашего персонажа (издалека тише). Включается в НАСТРОЙКАХ игры. Машины теперь тормозят перед вами и ждут 2 с после того, как вы ушли с дороги."
+			"Голосовой чат в кооперативе: удерживайте V, чтобы говорить, остальные слышат вас от вашего персонажа (издалека тише). Включается в НАСТРОЙКАХ игры. Машины теперь тормозят перед вами и ждут 2 с после того, как вы ушли с дороги.",
+			"Меньше лагов в мультиплеере с большим количеством денежных принтеров, горшков и водяных насосов. Исправлено: принтеры и растения работают, даже когда на них никто не смотрит."
 		],
 		"zh_CN": [
 			"几乎任何模组都能用：按下载时的样子放进 mods 文件夹即可，.zip 也行。支持 Godot Mod Loader 模组、替换游戏文件（贴图、声音、模型……）的模组以及带 override.cfg 的模组。",
@@ -196,7 +199,8 @@
 			"性能提升，位于游戏设置中：“冻结看不见的东西”（视野外或被建筑挡住的行人和车辆在原地消失并暂停；合作模式同样有效）和“PSX 阴影”（低分辨率阴影）。在我们的测试中分别约提升 18% 和 15% 帧率。",
 			"“远处降低细节”（游戏设置）：远处模型更早简化，远处行人以 PSX 风格动画。",
 			"更热闹的街道：行人会沿着自己的路线跑开躲避车辆，撞车的车辆会倒车并回到自己的车道，车辆在死路尽头会转弯而不是瞬移，你周围的行人和车辆也更多（车辆不会在视野中或重叠出现）。",
-			"合作语音聊天：按住 V 说话，其他人会从你的角色处听到你（距离越远越小）。在游戏设置中开关。车辆现在也会为你刹车，并在你让开后等待 2 秒。"
+			"合作语音聊天：按住 V 说话，其他人会从你的角色处听到你（距离越远越小）。在游戏设置中开关。车辆现在也会为你刹车，并在你让开后等待 2 秒。",
+			"多人游戏中大量印钞机、花盆和水泵时更少卡顿。修复：没人看着时印钞机和植物也会继续工作。"
 		],
 		"zh_TW": [
 			"幾乎任何模組都能用：照下載時的樣子放進 mods 資料夾即可，.zip 也行。支援 Godot Mod Loader 模組、取代遊戲檔案（貼圖、聲音、模型……）的模組以及帶 override.cfg 的模組。",
@@ -204,7 +208,8 @@
 			"效能提升，位於遊戲設定中：「凍結看不到的東西」（視野外或被建築擋住的行人和車輛在原地消失並暫停；合作模式也有效）和「PSX 陰影」（低解析度陰影）。在我們的測試中分別約提升 18% 和 15% 影格率。",
 			"「遠處降低細節」（遊戲設定）：遠處模型更早簡化，遠處行人以 PSX 風格動畫。",
 			"更熱鬧的街道：行人會沿著自己的路線跑開躲避車輛，撞車的車輛會倒車並回到自己的車道，車輛在死路盡頭會轉彎而不是瞬移，你周圍的行人和車輛也更多（車輛不會在視野中或重疊出現）。",
-			"合作語音聊天：按住 V 說話，其他人會從你的角色處聽到你（距離越遠越小）。在遊戲設定中開關。車輛現在也會為你煞車，並在你讓開後等待 2 秒。"
+			"合作語音聊天：按住 V 說話，其他人會從你的角色處聽到你（距離越遠越小）。在遊戲設定中開關。車輛現在也會為你煞車，並在你讓開後等待 2 秒。",
+			"多人遊戲中大量印鈔機、花盆和水泵時更少卡頓。修復：沒人看著時印鈔機和植物也會繼續運作。"
 		],
 		"pt_BR": [
 			"Quase qualquer mod funciona: coloque-o na pasta mods do jeito que baixou, até em .zip. Mods do Godot Mod Loader, mods que substituem arquivos do jogo (texturas, sons, modelos...) e mods com override.cfg são suportados.",
@@ -212,7 +217,8 @@
 			"Mais desempenho, nas CONFIGURAÇÕES do jogo: \"Congelar o que você não vê\" (pessoas e carros fora de vista ou atrás de prédios somem e pausam onde estão; também no cooperativo) e \"Sombras PSX\" (sombras de baixa resolução). Cerca de +18% e +15% de FPS nos nossos testes.",
 			"\"Menos detalhe ao longe\" (CONFIGURAÇÕES do jogo): modelos distantes simplificam antes e pessoas distantes são animadas no estilo PSX.",
 			"Ruas mais vivas: os pedestres correm pelo seu caminho para sair da frente dos carros, o trânsito que bate dá ré e volta para a sua faixa, os carros viram nos becos em vez de se teletransportar, e há mais pedestres e carros ao seu redor (os carros nunca aparecem à vista nem um em cima do outro).",
-			"Chat de voz no cooperativo: segure V para falar e os outros ouvem você a partir do seu personagem (mais baixo de longe). Liga e desliga nas CONFIGURAÇÕES do jogo. Os carros agora também freiam para você e esperam 2 s depois que você sai da frente."
+			"Chat de voz no cooperativo: segure V para falar e os outros ouvem você a partir do seu personagem (mais baixo de longe). Liga e desliga nas CONFIGURAÇÕES do jogo. Os carros agora também freiam para você e esperam 2 s depois que você sai da frente.",
+			"Menos lag no multijogador com muitas impressoras de dinheiro, vasos e bombas d'água. Corrigido: impressoras e plantas continuam funcionando mesmo quando ninguém está olhando."
 		],
 		"ja": [
 			"ほぼどんなMODも動作：ダウンロードしたままの形で mods フォルダーに入れるだけ（.zip でも可）。Godot Mod Loader のMOD、ゲームファイル（テクスチャ・サウンド・モデルなど）を置き換えるMOD、override.cfg 付きのMODに対応。",
@@ -220,7 +226,8 @@
 			"パフォーマンス向上（ゲームの設定内）：「見えないものを停止」（視界の外や建物の陰の人や車がその場で消えて一時停止。協力プレイでも有効）と「PSX風の影」（低解像度の影）。テストでそれぞれ約+18%、+15%のFPS。",
 			"「遠くの描写を簡略化」（ゲームの設定）：遠くのモデルを早めに簡略化し、遠くの人をPSX風にアニメーション。",
 			"にぎやかな街：歩行者は自分の道に沿って走って車をよけ、事故を起こした車はバックして自分の車線に戻り、行き止まりでは車がワープせずに曲がり、あなたの周りの歩行者と車も増えます（車が見える場所や重なって出現することはありません）。",
-			"協力プレイのボイスチャット：V を押して話すと、他のプレイヤーにはあなたのキャラクターから聞こえます（遠いほど小さく）。ゲームの設定で切り替えできます。車はあなたの前でもブレーキをかけ、あなたがどいてから 2 秒待ちます。"
+			"協力プレイのボイスチャット：V を押して話すと、他のプレイヤーにはあなたのキャラクターから聞こえます（遠いほど小さく）。ゲームの設定で切り替えできます。車はあなたの前でもブレーキをかけ、あなたがどいてから 2 秒待ちます。",
+			"紙幣プリンター、植木鉢、ウォーターポンプが多いマルチプレイでのラグを軽減。修正：誰も見ていなくてもプリンターと植物が動き続けます。"
 		],
 		"ko": [
 			"거의 모든 모드 지원: 받은 그대로 mods 폴더에 넣으면 됩니다(.zip도 가능). Godot Mod Loader 모드, 게임 파일(텍스처, 소리, 모델 등)을 바꾸는 모드, override.cfg 모드를 지원합니다.",
@@ -228,7 +235,8 @@
 			"성능 향상(게임 설정): '보이지 않는 것 정지'(시야 밖이나 건물 뒤의 사람과 차가 그 자리에서 사라지고 멈춤, 협동 플레이에서도 작동)와 'PSX 그림자'(저해상도 그림자). 테스트에서 각각 약 +18%, +15% FPS.",
 			"'먼 곳 디테일 낮추기'(게임 설정): 먼 모델은 더 일찍 단순화되고 먼 사람은 PSX 스타일로 움직입니다.",
 			"더 살아 있는 거리: 보행자가 자기 길을 따라 뛰어 차를 피하고, 사고 난 차량은 후진해서 자기 차선으로 돌아가며, 막다른 길에서는 순간이동 대신 회전하고, 주변에 보행자와 차량이 더 많아집니다(차량이 보이는 곳이나 겹쳐서 나타나지 않습니다).",
-			"협동 음성 채팅: V를 누르고 말하면 다른 플레이어가 당신의 캐릭터에서 목소리를 듣습니다(멀수록 작게). 게임 설정에서 켜고 끌 수 있습니다. 이제 차량이 당신 앞에서도 멈추고, 비켜선 뒤 2초를 기다립니다."
+			"협동 음성 채팅: V를 누르고 말하면 다른 플레이어가 당신의 캐릭터에서 목소리를 듣습니다(멀수록 작게). 게임 설정에서 켜고 끌 수 있습니다. 이제 차량이 당신 앞에서도 멈추고, 비켜선 뒤 2초를 기다립니다.",
+			"돈 프린터, 화분, 물 펌프가 많은 멀티플레이에서 렉이 줄었습니다. 수정: 아무도 보고 있지 않아도 프린터와 식물이 계속 작동합니다."
 		],
 		"de": [
 			"Fast jeder Mod funktioniert: einfach so, wie heruntergeladen, in den mods-Ordner legen, auch als .zip. Unterstützt werden Godot-Mod-Loader-Mods, Mods, die Spieldateien ersetzen (Texturen, Sounds, Modelle ...), und override.cfg-Mods.",
@@ -236,7 +244,8 @@
 			"Mehr Leistung, in den EINSTELLUNGEN des Spiels: „Unsichtbares einfrieren“ (Personen und Autos außer Sicht oder hinter Gebäuden verschwinden und pausieren an Ort und Stelle; auch im Koop) und „PSX-Schatten“ (niedrig aufgelöste Schatten). Etwa +18 % und +15 % FPS in unseren Tests.",
 			"„Weniger Details in der Ferne“ (EINSTELLUNGEN): entfernte Modelle werden früher vereinfacht, entfernte Personen im PSX-Stil animiert.",
 			"Lebendigere Straßen: Fußgänger laufen auf ihrem Weg Autos aus dem Weg, verunfallte Autos setzen zurück und fahren wieder auf ihre Spur, Autos biegen in Sackgassen ab statt sich zu teleportieren, und um dich herum gibt es mehr Fußgänger und Autos (Autos erscheinen nie in Sicht oder ineinander).",
-			"Sprachchat im Koop: V halten zum Sprechen, die anderen hören dich von deiner Figur aus (aus der Ferne leiser). In den EINSTELLUNGEN des Spiels schaltbar. Autos bremsen jetzt auch für dich und warten 2 s, nachdem du aus dem Weg bist."
+			"Sprachchat im Koop: V halten zum Sprechen, die anderen hören dich von deiner Figur aus (aus der Ferne leiser). In den EINSTELLUNGEN des Spiels schaltbar. Autos bremsen jetzt auch für dich und warten 2 s, nachdem du aus dem Weg bist.",
+			"Weniger Lag im Mehrspieler mit vielen Gelddruckern, Pflanztöpfen und Wasserpumpen. Behoben: Drucker und Pflanzen arbeiten weiter, auch wenn niemand hinsieht."
 		],
 		"fr": [
 			"Presque tous les mods fonctionnent : déposez-les dans le dossier mods tels que téléchargés, même en .zip. Les mods Godot Mod Loader, les mods qui remplacent des fichiers du jeu (textures, sons, modèles...) et les mods override.cfg sont pris en charge.",
@@ -244,7 +253,8 @@
 			"Plus de performances, dans les PARAMÈTRES du jeu : « Geler ce que vous ne voyez pas » (les personnes et voitures hors de vue ou derrière des bâtiments disparaissent et se figent sur place ; aussi en coop) et « Ombres PSX » (ombres basse résolution). Environ +18 % et +15 % de FPS dans nos tests.",
 			"« Moins de détails au loin » (PARAMÈTRES du jeu) : les modèles lointains se simplifient plus tôt et les personnes lointaines s'animent façon PSX.",
 			"Des rues plus vivantes : les piétons courent le long de leur chemin pour s'écarter des voitures, les voitures accidentées reculent et retournent sur leur voie, les voitures tournent aux impasses au lieu de se téléporter, et il y a plus de piétons et de voitures autour de toi (les voitures n'apparaissent jamais sous tes yeux ni les unes dans les autres).",
-			"Chat vocal en coop : maintiens V pour parler, les autres t'entendent depuis ton personnage (plus faiblement de loin). À activer dans les PARAMÈTRES du jeu. Les voitures freinent aussi pour toi et attendent 2 s après que tu t'es écarté."
+			"Chat vocal en coop : maintiens V pour parler, les autres t'entendent depuis ton personnage (plus faiblement de loin). À activer dans les PARAMÈTRES du jeu. Les voitures freinent aussi pour toi et attendent 2 s après que tu t'es écarté.",
+			"Moins de lag en multijoueur avec beaucoup d'imprimantes à billets, de pots et de pompes à eau. Corrigé : les imprimantes et les plantes continuent de fonctionner même quand personne ne les regarde."
 		],
 		"it": [
 			"Funziona quasi ogni mod: mettila nella cartella mods così come l'hai scaricata, anche in .zip. Supportate le mod di Godot Mod Loader, le mod che sostituiscono file del gioco (texture, suoni, modelli...) e le mod con override.cfg.",
@@ -252,7 +262,8 @@
 			"Più prestazioni, nelle IMPOSTAZIONI del gioco: \"Congela ciò che non vedi\" (persone e auto fuori vista o dietro gli edifici spariscono e si fermano dove sono; anche in co-op) e \"Ombre PSX\" (ombre a bassa risoluzione). Circa +18% e +15% di FPS nei nostri test.",
 			"\"Meno dettagli in lontananza\" (IMPOSTAZIONI del gioco): i modelli lontani si semplificano prima e le persone lontane si animano in stile PSX.",
 			"Strade più vive: i pedoni corrono lungo il loro percorso per togliersi dalla strada delle auto, le auto che si scontrano fanno retromarcia e tornano nella loro corsia, nei vicoli ciechi le auto girano invece di teletrasportarsi, e intorno a te ci sono più pedoni e auto (le auto non compaiono mai in vista né una dentro l'altra).",
-			"Chat vocale in cooperativa: tieni premuto V per parlare, gli altri ti sentono dal tuo personaggio (più piano da lontano). Si attiva nelle IMPOSTAZIONI del gioco. Le auto ora frenano anche per te e aspettano 2 s dopo che ti sei spostato."
+			"Chat vocale in cooperativa: tieni premuto V per parlare, gli altri ti sentono dal tuo personaggio (più piano da lontano). Si attiva nelle IMPOSTAZIONI del gioco. Le auto ora frenano anche per te e aspettano 2 s dopo che ti sei spostato.",
+			"Meno lag in multigiocatore con tante stampanti di soldi, vasi e pompe dell'acqua. Corretto: stampanti e piante continuano a funzionare anche quando nessuno le guarda."
 		],
 		"tr": [
 			"Neredeyse her mod çalışır: indirdiğin gibi mods klasörüne koy, .zip olsa bile. Godot Mod Loader modları, oyun dosyalarını değiştiren modlar (doku, ses, model...) ve override.cfg modları desteklenir.",
@@ -260,7 +271,8 @@
 			"Daha iyi performans, oyunun AYARLAR menüsünde: \"Görmediğini dondur\" (görüş dışındaki ya da binaların arkasındaki insanlar ve arabalar olduğu yerde kaybolur ve durur; ortak oyunda da) ve \"PSX gölgeleri\" (düşük çözünürlüklü gölgeler). Testlerimizde yaklaşık +%18 ve +%15 FPS.",
 			"\"Uzakta daha az ayrıntı\" (oyun AYARLARI): uzak modeller daha erken basitleşir, uzaktaki insanlar PSX tarzında hareket eder.",
 			"Daha canlı sokaklar: yayalar arabaların önünden çekilmek için kendi yolları boyunca koşuyor, kaza yapan araçlar geri geri gidip kendi şeritlerine dönüyor, çıkmaz sokaklarda araçlar ışınlanmak yerine dönüyor ve etrafında daha fazla yaya ve araç var (araçlar asla görüş alanında veya üst üste doğmaz).",
-			"Ortak oyunda sesli sohbet: konuşmak için V'yi basılı tut, diğerleri seni karakterinden duyar (uzaktan daha kısık). Oyunun AYARLAR menüsünden açılıp kapanır. Araçlar artık senin için de fren yapıyor ve yoldan çekildikten sonra 2 sn bekliyor."
+			"Ortak oyunda sesli sohbet: konuşmak için V'yi basılı tut, diğerleri seni karakterinden duyar (uzaktan daha kısık). Oyunun AYARLAR menüsünden açılıp kapanır. Araçlar artık senin için de fren yapıyor ve yoldan çekildikten sonra 2 sn bekliyor.",
+			"Çok sayıda para basma makinesi, saksı ve su pompası olan çok oyunculu oyunlarda daha az gecikme. Düzeltildi: kimse bakmasa da makineler ve bitkiler çalışmaya devam ediyor."
 		]
 	}
 }
