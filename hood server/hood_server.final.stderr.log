@@ -1,0 +1,139 @@
+Setting breakpad minidump AppID = 5165390
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561199520341131 [API loaded no]
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+ERROR: [ModLoader] server directory: Directory heartbeat failed (HTTP 0, result 13)
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _write (res://hood_modloader/mod_loader.gd:1260)
+       [1] log_error (res://hood_modloader/mod_loader.gd:231)
+       [2] _log_directory_error (res://hood_modloader/server_mode.gd:227)
+       [3] _on_heartbeat_completed (res://hood_modloader/server_mode.gd:208)
+Setting breakpad minidump AppID = 5165390
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  76561199520341131 [API loaded no]
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Invalid UTF-8 leading byte (ff)
+ERROR: [ModLoader] server directory: Directory heartbeat failed (HTTP 0, result 13)
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _write (res://hood_modloader/mod_loader.gd:1260)
+       [1] log_error (res://hood_modloader/mod_loader.gd:231)
+       [2] _log_directory_error (res://hood_modloader/server_mode.gd:227)
+       [3] _on_heartbeat_completed (res://hood_modloader/server_mode.gd:208)
+ERROR: Parameter "material" is null.
+   at: material_get_instance_shader_parameters (servers/rendering/dummy/storage/material_storage.cpp:264)
+   GDScript backtrace (most recent call first):
+       [0] _install_rig (res://scripts/characters/character_visual.gd:695)
+       [1] set_model_path (res://scripts/characters/character_visual.gd:665)
+       [2] _apply_body_model (res://scripts/player/player.gd:849)
+       [3] _ready (res://scripts/player/player.gd:634)
+       [4] _spawn_peer (res://scripts/world/world_runtime.gd:2240)
+       [5] _on_peer_ready (res://scripts/world/world_runtime.gd:2123)
+       [6] _mark_ready (res://scripts/autoload/net_manager.gd:1055)
+       [7] _accept_client (res://scripts/autoload/net_manager.gd:977)
+       [8] _rpc_client_ready (res://scripts/autoload/net_manager.gd:951)
+ERROR: Parameter "material" is null.
+   at: material_get_instance_shader_parameters (servers/rendering/dummy/storage/material_storage.cpp:264)
+   GDScript backtrace (most recent call first):
+       [0] _install_rig (res://scripts/characters/character_visual.gd:695)
+       [1] set_model_path (res://scripts/characters/character_visual.gd:665)
+       [2] _apply_body_model (res://scripts/player/player.gd:849)
+       [3] _ready (res://scripts/player/player.gd:634)
+       [4] _spawn_peer (res://scripts/world/world_runtime.gd:2240)
+       [5] _on_peer_ready (res://scripts/world/world_runtime.gd:2123)
+       [6] _mark_ready (res://scripts/autoload/net_manager.gd:1055)
+       [7] _accept_client (res://scripts/autoload/net_manager.gd:977)
+       [8] _rpc_client_ready (res://scripts/autoload/net_manager.gd:951)
+ERROR: The rpc node checksum failed. Make sure to have the same methods on both nodes. Node path: HoodModLoader/HoodDedicatedServer
+   at: process_simplify_path (modules/multiplayer/scene_cache_interface.cpp:121)
+ERROR: Condition "!cache_config.configs.has(p_rpc_method_id)" is true.
+   at: _process_rpc (modules/multiplayer/scene_rpc_interface.cpp:247)
+ERROR: Condition "!cache_config.configs.has(p_rpc_method_id)" is true.
+   at: _process_rpc (modules/multiplayer/scene_rpc_interface.cpp:247)
+ERROR: Condition "!cache_config.configs.has(p_rpc_method_id)" is true.
+   at: _process_rpc (modules/multiplayer/scene_rpc_interface.cpp:247)
+ERROR: Condition "!cache_config.configs.has(p_rpc_method_id)" is true.
+   at: _process_rpc (modules/multiplayer/scene_rpc_interface.cpp:247)
+ERROR: Condition "!cache_config.configs.has(p_rpc_method_id)" is true.
+   at: _process_rpc (modules/multiplayer/scene_rpc_interface.cpp:247)
+src\steamnetworkingsockets\clientlib\steamnetworkingsockets_socketthread.cpp (3835) : Trying to close low level socket support, but we still have sockets open!
+ERROR: BUG: Unreferenced static string to 0: _net_id
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: NavRegionBuilder3D
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: NavMeshGeneratorBake3D
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: Physics2DConstraintSolveIslands
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: Physics2DConstraintSetup
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: NavMapBuilder3D
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: _exit_world
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: use_dynamic_gi
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: use_in_baked_light
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: _enter_world
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: sub_amount
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: add_amount
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: _compression
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: @warning_ignore_restore
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: @warning_ignore_start
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: @export_category
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: @export_placeholder
+   at: unref (core/string/string_name.cpp:118)
+ERROR: BUG: Unreferenced static string to 0: @export_enum
+   at: unref (core/string/string_name.cpp:118)
+WARNING: A Thread object is being destroyed without its completion having been realized.
+Please call wait_to_finish() on it to ensure correct cleanup.
+   at: ~Thread (core/os/thread.cpp:116)
+ERROR: 7 RID allocations of type '23NavMeshGeometryParser2D' were leaked at exit.
+ERROR: 6 RID allocations of type '23NavMeshGeometryParser3D' were leaked at exit.
+ERROR: Pages in use exist at exit in PagedAllocator: N12VariantPools11BucketLargeE
+   at: ~PagedAllocator (./core/templates/paged_allocator.h:170)
+^C

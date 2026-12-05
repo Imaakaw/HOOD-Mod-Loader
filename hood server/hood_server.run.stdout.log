@@ -1,0 +1,10 @@
+Starting HOOD dedicated server. Press Ctrl+C to stop the restart loop.
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[ModLoader] HOOD Mod Loader 0.9.9 | Godot 4.7.2-stable (official) | HOOD 0.14.33 | D:/SteamLibrary/steamapps/common/HOOD
+[ModLoader] [reshape_arms] Mod Guard: allowed by the player (hidden_code): hidden_code: hood_mods/reshape_arms/attachments.gd:166 GDScript.new; hidden_code: hood_mods/reshape_arms/attachments.gd:167 .source_code; hidden_code: hood_mods/reshape_arms/glock_mod.gd:509 GDScript.new; hidden_code: hood_mods/reshape_arms/glock_mod.gd:510 .source_code; hidden_code: hood_mods/reshape_arms/mod_main.gd:287 GDScript.new; hidden_code: hood_mods/reshape_arms/mod_main.gd:288 .source_code
+[ModLoader] found 2 mod(s): fusibles_pro, reshape_arms
+[ModLoader] [reshape_arms] classic mod: 193 file(s) in place (0 written, 0 skipped)
+[ItemDB] loaded 293 items, 46 recipes
+[Music] 10 track(s)
+[ModLoader] 0 mod(s) loaded of 2 found | fingerprint vanilla | features none
