@@ -73,6 +73,12 @@ var preloader = null
 var streets = null
 ## Proximity voice chat for co-op, hold V (voice_chat.gd, Steam voice), switched from the game's own SETTINGS.
 var voice = null
+## Multiplayer relief for printers, grow pots, pumps and sprinklers (net_relief.gd; core patches *_net, sprinkler_fx).
+var relief = null
+## SERVERS window in the main menu, under PLAY (server_browser.gd).
+var servers = null
+## Explicit headless dedicated-server startup and heartbeat client (server_mode.gd).
+var server_mode = null
 var _world_ready_at := 0
 ## Core patch "idle_throttle": empty storage and sleeping props run their physics check 1 frame in 4.
 var idle_throttle := true
@@ -160,6 +166,9 @@ func late_init() -> void:
 			streets = load("res://hood_modloader/living_streets.gd").new()
 			streets.loader = self
 			add_child(streets)
+			relief = load("res://hood_modloader/net_relief.gd").new()
+			relief.loader = self
+			add_child(relief)
 			voice = load("res://hood_modloader/voice_chat.gd").new()
 			voice.loader = self
 			add_child(voice)
@@ -174,6 +183,14 @@ func late_init() -> void:
 			add_child(net)
 			hood = load("res://hood_modloader/api/hood.gd").new(self)
 			add_child(hood)
+			server_mode = load("res://hood_modloader/server_mode.gd").new(self)
+			server_mode.name = "HoodDedicatedServer"
+			add_child(server_mode)
+			if server_mode.launch_requested() and not has_feature("dedicated_server"):
+				log_error("dedicated server requested, but the BOOT patch is unavailable; refusing a silent headless start")
+				get_tree().quit(2)
+			if not server_mode.launch_requested():
+				servers = load("res://hood_modloader/server_browser.gd").new(self)
 			hood.world_ready.connect(freeze.on_world_ready)
 			hood.world_ready.connect(psx.apply, CONNECT_DEFERRED)
 			hood.world_ready.connect(far.apply, CONNECT_DEFERRED)
@@ -197,6 +214,11 @@ func _plain_window_title() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	DisplayServer.window_set_title(str(ProjectSettings.get_setting("application/config/name", "HOOD")))
+
+
+## Called by the BOOT patch. Normal launches keep the game's original menu flow.
+func start_dedicated_server() -> bool:
+	return server_mode != null and server_mode.start_if_requested()
 
 
 # ======================================================================== public API (also on `hood`)
