@@ -44,6 +44,7 @@ class TestLoader extends Node:
 	var net := TestNet.new()
 	var messages: Array[String] = []
 	func log_info(message: String) -> void: messages.append(message)
+	func log_error(message: String) -> void: messages.append(message)
 	func tr_text(message: String) -> String: return message
 
 
@@ -123,16 +124,26 @@ func run() -> void:
 	assert(record.packages[0].size == original_bytes.size())
 	var again := await downloader.prepare(base, "published")
 	assert(again["ok"] and again["folder"] == downloaded["folder"] and again["generation"] == generation)
-	# Damaged instance data is rejected, and changing it cannot modify the cache.
+	# A damaged generation is rejected, preserved, and rebuilt from verified cache.
 	var damaged := FileAccess.open(staged, FileAccess.WRITE)
 	damaged.store_buffer(PackedByteArray([4, 5, 6]))
 	damaged.close()
+	assert(not ServerInstances._verify(instance, record_text, {sha: original_bytes.size()}))
 	assert(FileAccess.get_sha256(cached) == sha)
-	assert(not (await downloader.prepare(base, "published"))["ok"])
-	damaged = FileAccess.open(staged, FileAccess.WRITE)
-	damaged.store_buffer(original_bytes)
-	damaged.close()
-	assert((await downloader.prepare(base, "published"))["ok"])
+	var recovered := await downloader.prepare(base, "published")
+	assert(recovered["ok"] and recovered["instance"] == instance, str(recovered))
+	assert(FileAccess.get_sha256(staged) == sha)
+	assert(FileAccess.get_sha256(cached) == sha)
+	assert(FileAccess.get_file_as_string("user://mods/personal.txt") == "personal data")
+	var generations := DirAccess.open(instance.get_base_dir())
+	generations.include_hidden = true
+	var quarantined: Array[String] = []
+	for dir in generations.get_directories():
+		if dir.begins_with(".quarantine-" + generation.get_file().get_basename() + "-"):
+			quarantined.append(dir)
+	assert(quarantined.size() == 1)
+	var old_archive := instance.get_base_dir().path_join(quarantined[0]).path_join("mods").path_join(sha + ".zip")
+	assert(FileAccess.get_file_as_bytes(old_archive) == PackedByteArray([4, 5, 6]))
 	assert(not ServerInstances.prepare(base, "published", generation + "../invalid")["ok"])
 	assert(not ServerInstances.prepare(base, "wrong", generation)["ok"])
 	# A corrupted cache cannot be committed as a generation.
@@ -199,7 +210,9 @@ func run() -> void:
 	var hidden := FileAccess.open(instance.path_join("mods/.extra"), FileAccess.WRITE)
 	hidden.store_string("unexpected")
 	hidden.close()
-	assert(not ServerInstances.prepare(base, "published", generation)["ok"])
+	var extra_result := ServerInstances.prepare(base, "published", generation)
+	assert(not extra_result["ok"] and extra_result["error"].contains("unexpected files or links"))
+	assert(FileAccess.get_file_as_string(instance.path_join("mods/.extra")) == "unexpected")
 	assert(DirAccess.remove_absolute(instance.path_join("mods/.extra")) == OK)
 	var user_dir := DirAccess.open("user://")
 	link_result = user_dir.create_link(ProjectSettings.globalize_path("user://mods"), ProjectSettings.globalize_path("user://linked-mods"))
@@ -458,6 +471,18 @@ func run() -> void:
 	await _wait_for_join_attempt(browser)
 	assert(net.joins.is_empty() and FileAccess.get_sha256(cached) == sha)
 	assert(browser._status.text.contains("not active"))
+	# The browser shows and logs the reason instead of attempting to join.
+	hidden = FileAccess.open(instance.path_join("mods/.extra"), FileAccess.WRITE)
+	hidden.store_string("unexpected")
+	hidden.close()
+	browser._join_public("127.0.0.1", 27015, "published", true, base, requirements)
+	dialog = loader.get_node("HoodServerModDownload") as ConfirmationDialog
+	dialog.get_ok_button().pressed.emit()
+	await _wait_for_join_attempt(browser)
+	assert(net.joins.is_empty() and browser._status.text.contains("unexpected files or links"))
+	assert(loader.messages.any(func(message): return message.contains("server mod preparation failed") and message.contains("unexpected files or links")))
+	assert(FileAccess.get_file_as_string(instance.path_join("mods/.extra")) == "unexpected")
+	assert(DirAccess.remove_absolute(instance.path_join("mods/.extra")) == OK)
 	loader.net.mods = requirements["mods"].duplicate(true)
 	loader.net.mods["client-cosmetic"] = {"version": "1", "hash": "", "mp": "local"}
 	browser._join_public("127.0.0.1", 27015, "published", true, base, requirements)

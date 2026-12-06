@@ -625,6 +625,7 @@ func _download_and_join(address: String, port: int, id: String, base: String, re
 	var result: Dictionary = await _downloads.prepare(base, id)
 	if not result["ok"]:
 		_join_pending = false
+		loader.log_error("server mod preparation failed: " + str(result["error"]))
 		_say(_t(result["error"]), true)
 		return
 	if int(result["count"]) > 0:

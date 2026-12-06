@@ -90,7 +90,13 @@ Se admiten hasta 16 ZIP, de hasta 16 MiB cada uno y 64 MiB en total. Los nombres
 
 <!-- coderabbit-ai-generated-section:v1:996700c896c00200647971767367b31702268efb117eb5ce050879cefadcbab0 -->
 
-El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://hood_mods/server_downloads/`. Después de verificar todos los ZIP, guarda un registro por servidor con sus hashes y tamaños y prepara una copia separada por servidor y versión en `user://hood_mods/server_instances/`. Antes de reutilizar esa copia comprueba de nuevo su contenido. Si falla la verificación o la copia, no intenta conectar. La preparación solo verifica los archivos; la instalación se hace en el invitado cuando eliges el flujo aislado.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e16383b705eeabbe715f7e88f09122b64875df46a1973c7ce4c31d5ed97ebe2e -->
+
+El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://hood_mods/server_downloads/`. Después de verificar todos los ZIP, guarda un registro por servidor con sus hashes y tamaños y prepara una copia separada por servidor y versión en `user://hood_mods/server_instances/`. Antes de reutilizar esa copia comprueba de nuevo su contenido. Si una copia dañada solo contiene los archivos previstos, la conserva en cuarentena y la reconstruye a partir de los ZIP verificados; los enlaces y archivos inesperados se rechazan sin modificar la instancia. Si no se puede preparar y verificar la copia, no intenta conectar y muestra el motivo en el navegador y el registro. La preparación solo verifica los archivos; la instalación se hace en el invitado cuando eliges el flujo aislado.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
