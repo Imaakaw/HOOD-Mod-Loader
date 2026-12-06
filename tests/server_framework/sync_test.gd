@@ -4,10 +4,25 @@ class FakeLoader extends Node:
 	var VERSION := "test"
 	var hood = null
 	var voice = null
+	var net = null
 	func get_loaded_mods() -> Array: return [{"id": "example", "version": "1", "_guard": {"hash": "123"}}]
 	func is_mod_loaded(id: String) -> bool: return id == "example"
 	func log_info(_text: String) -> void: pass
 	func tr_text(text: String, _game_fallback := true) -> String: return text
+
+# Keep the production voice RPC on all peers and observe its output without the Steam codec.
+class VoiceProbe extends "res://hood_modloader/voice_chat.gd":
+	var received: Array = []
+	func available() -> bool: return super.available() if relay_only else true
+	func play(speaker: int, data: PackedByteArray) -> void: received.append([speaker, data])
+
+func _add_voice(peer_root: FakeLoader, relay: bool) -> VoiceProbe:
+	var voice := VoiceProbe.new()
+	voice.loader = peer_root
+	voice.relay_only = relay
+	peer_root.voice = voice
+	peer_root.add_child(voice)
+	return voice
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -28,6 +43,9 @@ func run() -> void:
 	set_multiplayer(host_mp, host_root.get_path())
 	var host = load("res://hood_modloader/net_sync.gd").new()
 	host.loader = host_root
+	host_root.net = host
+	var relay := _add_voice(host_root, true)
+	assert(not relay.available() and not relay.is_processing() and relay.get_child_count() == 0)
 	host_root.add_child(host)
 	var messages: Array = []
 	host.on("example", "buy", func(from, data): messages.append([from, data]))
@@ -70,6 +88,8 @@ func run() -> void:
 		set_multiplayer(client_mp, client_root.get_path())
 		var client = load("res://hood_modloader/net_sync.gd").new()
 		client.loader = client_root
+		client_root.net = client
+		_add_voice(client_root, false).set_process(false)
 		client_root.add_child(client)
 		client.shared = {"example": {"stale": "old session"}}
 		client_roots.append(client_root)
@@ -79,6 +99,17 @@ func run() -> void:
 	while Time.get_ticks_msec() < deadline and (host.loader_peers.size() != 2 or clients.any(func(c): return c.host_info.is_empty())):
 		await process_frame
 	assert(host.loader_peers.size() == 2)
+	assert(clients.all(func(client): return client.host_info.get("voice", false)))
+	var sender: VoiceProbe = client_roots[0].voice
+	var recipient: VoiceProbe = client_roots[1].voice
+	var packet := PackedByteArray([1, 2, 3])
+	sender._voice.rpc_id(1, clients[1].my_id(), packet)
+	deadline = Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline and recipient.received.is_empty():
+		await process_frame
+	assert(recipient.received == [[clients[0].my_id(), packet]])
+	assert(sender.received.is_empty() and relay.received.is_empty())
+	print("PASS: dedicated voice relay without Steam")
 	for client in clients:
 		assert(client.get_shared("example", "counter") == 7)
 		assert(client.get_shared("example", "inventory")["items"][0]["count"] == 2)

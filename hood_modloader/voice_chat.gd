@@ -3,8 +3,9 @@ extends Node
 ## compresses the sound). Hold V to talk; the others hear you from your character's head, quieter with distance
 ## and gone past HEAR_RANGE, and see a microphone over your head while you talk; you see sound waves on your own
 ## screen while you talk. Switched from the game's own SETTINGS ("Voice chat"), on by default.
-## Packets go through the host: it plays them and forwards them to the other players whose loader has voice chat,
-## so nobody gets packets their game can't read. Lives at /root/HoodModLoader/HoodVoice on every PC (RPC path).
+## Packets go through the host: it forwards them to players whose loader has voice chat.
+## A dedicated host only forwards packets; only players capture and play them through Steam.
+## Lives at /root/HoodModLoader/HoodVoice on every PC (RPC path).
 
 const SETTINGS := "user://hood_mods/settings.json"
 const PTT_KEY := KEY_V        # free in HOOD (G, B, T are the game's)
@@ -19,6 +20,7 @@ const HEAD_ICON_AT_1M := 0.1      # same size on screen at any distance (~30 px 
 const HUD_ICON_PX := 56
 
 var loader
+var relay_only := false  # set before adding this node to the tree
 var enabled := true
 var sent := 0
 var heard := 0
@@ -34,6 +36,9 @@ var _head_tex: Texture2D
 
 func _ready() -> void:
 	name = "HoodVoice"
+	if relay_only:
+		set_process(false)
+		return
 	enabled = bool(_read().get("voice_chat", true))
 	if Engine.has_singleton("Steam"):
 		_steam = Engine.get_singleton("Steam")
@@ -180,7 +185,7 @@ func _voice(speaker: int, data: PackedByteArray) -> void:
 				_voice.rpc_id(int(id), from, data)
 	elif from != 1:
 		return   # players only take voice from the host
-	if enabled and available():
+	if not relay_only and enabled and available():
 		play(speaker, data)
 
 

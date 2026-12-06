@@ -30,8 +30,10 @@ for %%F in (override.cfg hood_modloader\mod_loader.gd hood_modloader\late.gd hoo
 	)
 )
 cd /d "%HOOD_GAME%"
-if not exist "%HOOD_GAME%\steam_appid.txt" (
-	echo 5165390>"%HOOD_GAME%\steam_appid.txt"
+if not "%HOOD_SERVER_SKIP_STEAM_APPID%"=="1" (
+	if not exist "%HOOD_GAME%\steam_appid.txt" (
+		echo 5165390>"%HOOD_GAME%\steam_appid.txt"
+	)
 )
 if exist "%SERVER_FILES%\hood_server.stop" del /q "%SERVER_FILES%\hood_server.stop" >nul 2>nul
 

@@ -188,8 +188,9 @@ func late_init() -> void:
 			add_child(relief)
 			voice = load("res://hood_modloader/voice_chat.gd").new()
 			voice.loader = self
+			voice.relay_only = dedicated_launch
 			add_child(voice)
-			if not voice.available():
+			if not dedicated_launch and not voice.available():
 				log_info("voice chat: Steam voice not available (Steam not running?), off")
 			autotr =load("res://hood_modloader/autotranslate.gd").new()
 			autotr.loader = self
@@ -429,7 +430,7 @@ func settings_fps_row(block: Node) -> void:
 			tr_text("Far people and props switch to simpler models sooner, and far people animate at fewer frames "
 				+ "per second, PSX style. Buildings, crowds, traffic and draw distance stay as the game has them. "
 				+ "Added by HOOD Mod Loader."))
-	if voice != null:
+	if voice != null and not dedicated_launch:
 		var vc := vsync.duplicate(0) as CheckBox
 		vc.name = "HoodVoiceCheck"
 		vc.unique_name_in_owner = false
