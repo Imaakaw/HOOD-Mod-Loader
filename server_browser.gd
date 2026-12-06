@@ -23,6 +23,7 @@ var _manual_name: LineEdit
 var _http: HTTPRequest
 var _http_busy := false
 var _public_servers: Array = []
+var _wide_layout := true
 
 
 func _init(core) -> void:
@@ -33,10 +34,46 @@ func _init(core) -> void:
 	loader.add_child(_http)
 	_http.request_completed.connect(_on_directory_completed)
 	hood.ui.add_menu_button("SERVERS", func() -> void: hood.ui.toggle(WINDOW), "loader", false, "PlayRow")
-	var browser_width := clampf(float(DisplayServer.window_get_size().x) - 64.0, 520.0, 920.0)
+	hood.ui.on_node("MainMenu", _compact_main_menu)
+	var viewport_size: Vector2 = loader.get_viewport().get_visible_rect().size
+	_wide_layout = viewport_size.x >= 760.0
+	var browser_width := minf(viewport_size.x - 48.0, 880.0)
 	hood.ui.window(WINDOW, "Servers", _build, {"width": browser_width})
 	Net.connection_failed.connect(func(reason: String) -> void:
 		_say(_t("Could not connect: %s") % reason, true))
+
+
+# An extra native row makes the menu taller than the game's screen. Compact
+# the rows themselves so the container lays them out at their new height.
+func _compact_main_menu(menu: Node) -> void:
+	var play := menu.get_node_or_null(^"%PlayRow") as Control
+	var quit := menu.get_node_or_null(^"%QuitRow") as Control
+	if play == null or quit == null or play.get_parent() != quit.get_parent():
+		return
+	var rows := play.get_parent()
+	if rows.has_meta(&"hood_servers_compacted") or rows.get_node_or_null(^"ModRow_SERVERS") == null:
+		return
+	rows.set_meta(&"hood_servers_compacted", true)
+	if rows is BoxContainer:
+		var spacing: int = rows.get_theme_constant("separation")
+		rows.add_theme_constant_override("separation", mini(spacing, 0))
+	for index in range(play.get_index(), quit.get_index() + 1):
+		_compact_menu_control(rows.get_child(index))
+
+
+func _compact_menu_control(node: Node) -> void:
+	if node is Control:
+		var control := node as Control
+		control.custom_minimum_size.y *= 0.75
+		if control is Button or control is Label:
+			var font_size := control.get_theme_font_size("font_size")
+			if font_size > 0:
+				control.add_theme_font_size_override("font_size", maxi(1, roundi(font_size * 0.75)))
+		if control is BoxContainer:
+			var spacing := control.get_theme_constant("separation")
+			control.add_theme_constant_override("separation", mini(spacing, 0))
+	for child in node.get_children():
+		_compact_menu_control(child)
 
 
 func servers() -> Array:
@@ -62,10 +99,10 @@ func _save(rows: Array) -> void:
 func _build(box: VBoxContainer, _w: Node) -> void:
 	var ui = hood.ui
 	var toolbar := HBoxContainer.new()
-	toolbar.add_theme_constant_override("separation", 6)
+	toolbar.add_theme_constant_override("separation", 12)
 	_search_edit = _edit("Search or enter IP:port")
 	_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	toolbar.add_child(_search_edit)
+	box.add_child(_search_edit)
 	_filter_button = ui.button("FILTER", _toggle_filter, UIThemeLegacy.FONT_MD)
 	_filter_button.tooltip_text = _t("Hide full servers")
 	_sort_button = ui.button("SORT", _toggle_sort, UIThemeLegacy.FONT_MD)
@@ -78,13 +115,13 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 	_search_edit.text_submitted.connect(func(value: String) -> void: _join_search_query(value))
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 430)
+	scroll.custom_minimum_size = Vector2(0, clampf(loader.get_viewport().get_visible_rect().size.y - 400.0, 120.0, 340.0))
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
 	_server_list = VBoxContainer.new()
 	_server_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_server_list.add_theme_constant_override("separation", 5)
+	_server_list.add_theme_constant_override("separation", 1)
 	scroll.add_child(_server_list)
 
 	var tools := HBoxContainer.new()
@@ -180,7 +217,7 @@ func _fill_server_list() -> void:
 		if public_subtitle != "":
 			public_subtitle += "  |  "
 		public_subtitle += public_endpoint
-		var player_text: String = _t("Players: %d/%d") % [public_players, public_max]
+		var player_text := "%d/%d" % [public_players, public_max]
 		_add_server_card(public_title, public_subtitle, public_tags, player_text, public_motd,
 			_join.bind(public_address, public_port))
 		public_count += 1
@@ -214,51 +251,48 @@ func _fill_server_list() -> void:
 func _add_server_card(title: String, subtitle: String, tags: PackedStringArray, player_text: String,
 		tooltip: String, join_action: Callable, remove_index: int = -1) -> void:
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(0, 66)
 	var card_style := StyleBoxFlat.new()
-	card_style.bg_color = Color(0.075, 0.09, 0.075, 0.98)
-	card_style.border_color = Color(0.19, 0.23, 0.19, 1.0)
+	card_style.bg_color = Color(0.055, 0.065, 0.055, 0.96)
+	card_style.border_color = Color(0.23, 0.25, 0.19, 1.0)
 	card_style.border_width_bottom = 1
 	card_style.content_margin_left = 8
 	card_style.content_margin_right = 8
-	card_style.content_margin_top = 4
-	card_style.content_margin_bottom = 4
+	card_style.content_margin_top = 5
+	card_style.content_margin_bottom = 5
 	card.add_theme_stylebox_override("panel", card_style)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	card.add_child(row)
 
 	var emblem := PanelContainer.new()
-	emblem.custom_minimum_size = Vector2(40, 40)
+	emblem.custom_minimum_size = Vector2(32, 32)
+	emblem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var emblem_style := StyleBoxFlat.new()
-	emblem_style.bg_color = Color(0.18, 0.2, 0.14, 1.0)
-	emblem_style.content_margin_left = 0
-	emblem_style.content_margin_right = 0
-	emblem_style.content_margin_top = 0
-	emblem_style.content_margin_bottom = 0
-	emblem_style.corner_radius_top_left = 3
-	emblem_style.corner_radius_top_right = 3
-	emblem_style.corner_radius_bottom_left = 3
-	emblem_style.corner_radius_bottom_right = 3
+	emblem_style.bg_color = Color(0.16, 0.17, 0.12, 1.0)
+	emblem_style.border_color = Color(0.35, 0.32, 0.20, 1.0)
+	emblem_style.set_border_width_all(1)
 	emblem.add_theme_stylebox_override("panel", emblem_style)
 	var emblem_label := Label.new()
 	emblem_label.text = "H" if title.is_empty() else title.substr(0, 1).to_upper()
 	emblem_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	emblem_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	emblem_label.add_theme_font_size_override("font_size", 18)
+	emblem_label.add_theme_font_override("font", UIThemeLegacy.font_title())
+	emblem_label.add_theme_font_size_override("font_size", 16)
 	emblem_label.add_theme_color_override("font_color", UIThemeLegacy.ACCENT)
 	emblem.add_child(emblem_label)
 	row.add_child(emblem)
 
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.add_theme_constant_override("separation", 1)
+	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info.add_theme_constant_override("separation", 0)
 	var title_label := Label.new()
 	title_label.text = title
 	title_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	title_label.clip_text = true
+	title_label.add_theme_font_override("font", UIThemeLegacy.font_title())
 	title_label.add_theme_font_size_override("font_size", UIThemeLegacy.FONT_MD)
-	title_label.add_theme_color_override("font_color", UIThemeLegacy.ACCENT)
+	title_label.add_theme_color_override("font_color", UIThemeLegacy.TEXT)
 	var subtitle_label := Label.new()
 	subtitle_label.text = subtitle
 	subtitle_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -267,30 +301,31 @@ func _add_server_card(title: String, subtitle: String, tags: PackedStringArray, 
 	subtitle_label.add_theme_color_override("font_color", UIThemeLegacy.TEXT_DIM)
 	info.add_child(title_label)
 	info.add_child(subtitle_label)
-	var tag_row := HBoxContainer.new()
-	tag_row.add_theme_constant_override("separation", 5)
-	for tag in tags:
-		tag_row.add_child(_tag_chip(tag))
-	info.add_child(tag_row)
 	row.add_child(info)
 
+	var tag_row := HBoxContainer.new()
+	tag_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tag_row.add_theme_constant_override("separation", 4)
+	for tag in tags:
+		tag_row.add_child(_tag_chip(tag))
+	if _wide_layout:
+		row.add_child(tag_row)
+	else:
+		info.add_child(tag_row)
 	if player_text != "":
-		var stats := VBoxContainer.new()
-		stats.alignment = BoxContainer.ALIGNMENT_CENTER
-		stats.custom_minimum_size.x = 112
 		var count_label := Label.new()
 		count_label.text = player_text
+		count_label.tooltip_text = _t("Players: %d/%d") % [int(player_text.get_slice("/", 0)), int(player_text.get_slice("/", 1))]
 		count_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		count_label.add_theme_font_size_override("font_size", 13)
-		count_label.add_theme_color_override("font_color", UIThemeLegacy.TEXT)
-		stats.add_child(count_label)
-		row.add_child(stats)
+		count_label.add_theme_font_size_override("font_size", 14)
+		count_label.add_theme_color_override("font_color", UIThemeLegacy.ACCENT)
+		row.add_child(count_label)
 	if remove_index >= 0:
 		row.add_child(hood.ui.button("REMOVE", _remove_saved.bind(remove_index), UIThemeLegacy.FONT_MD))
 	row.add_child(hood.ui.button("JOIN", join_action, UIThemeLegacy.FONT_MD))
-	if tooltip != "":
-		card.tooltip_text = tooltip + "  |  " + subtitle
+	card.tooltip_text = subtitle if tooltip == "" else tooltip + "  |  " + subtitle
 	_server_list.add_child(card)
 
 
@@ -308,7 +343,9 @@ func _tag_chip(value: String) -> Control:
 	chip_style.corner_radius_bottom_right = 3
 	chip.add_theme_stylebox_override("panel", chip_style)
 	var label := Label.new()
-	label.text = _t(value)
+	var translated := _t(value)
+	label.text = translated if translated.length() <= 14 else translated.substr(0, 13) + "…"
+	chip.tooltip_text = translated
 	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	label.add_theme_font_size_override("font_size", 11)
 	label.add_theme_color_override("font_color", UIThemeLegacy.TEXT_DIM)
@@ -325,6 +362,7 @@ func _toggle_filter() -> void:
 
 func _toggle_sort() -> void:
 	_sort_by_players = not _sort_by_players
+	_sort_button.text = _t("SORT") + (" *" if _sort_by_players else "")
 	_sort_button.tooltip_text = _t("Sort by name") if _sort_by_players else _t("Sort by players")
 	_fill_server_list()
 

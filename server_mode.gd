@@ -2,11 +2,13 @@ extends Node
 ## Starts an explicit headless ENet server and posts periodic heartbeats to a self-hosted directory.
 ## This is opt-in through --hood-server; ordinary game launches never become public servers.
 
+const ServerFramework := preload("res://hood_modloader/server_framework.gd")
 const CONFIG_NAME := "hood_server.cfg"
 const SLOT_STATE := "user://hood_mods/server_slots.json"
 const HEARTBEAT_SECONDS := 25.0
 
 var loader
+var framework = ServerFramework.new()
 var _config := ConfigFile.new()
 var _config_path := ""
 var _server_files_dir := ""
@@ -67,6 +69,8 @@ func _ready() -> void:
 	add_child(_save_timer)
 	_save_timer.timeout.connect(_save_world)
 	Net.session_started.connect(_on_session_started)
+	if Net.has_signal("session_ended"):
+		Net.session_ended.connect(func(_reason) -> void: framework._session_ended())
 	if loader.hood != null:
 		loader.hood.player_ready.connect(_on_local_player_ready)
 	_server_files_dir = _requested_server_files_dir()
@@ -196,6 +200,12 @@ func _on_session_started() -> void:
 		return
 	if not _active:
 		return
+	framework._session_started(_server_name, _port, _max_players)
+	# Recover peers that became ready before the session-start signal.
+	for peer_id in Net.peers.keys():
+		var peer_info = Net.peers.get(peer_id)
+		if peer_info is Dictionary and bool(peer_info.get("ready", false)):
+			framework._peer_ready(int(peer_id), String(peer_info.get("name", "Player %d" % int(peer_id))))
 	_timer.start()
 	_save_timer.wait_time = _autosave_minutes * 60.0
 	_save_timer.start()
@@ -216,6 +226,9 @@ func is_dedicated_session() -> bool:
 func _on_dedicated_peer_ready(peer_id: int) -> void:
 	if not _active or not Net.is_server() or peer_id <= NetUtil.SERVER_ID:
 		return
+	var peer_info = Net.peers.get(peer_id)
+	if peer_info is Dictionary:
+		framework._peer_ready(peer_id, String(peer_info.get("name", "Player %d" % peer_id)))
 	_rpc_dedicated_session_marker.rpc_id(peer_id)
 
 @rpc("authority", "call_remote", "reliable")
@@ -373,6 +386,7 @@ func _stop_dedicated(source: String) -> bool:
 	SaveGame._autosave_acc = 0.0
 	_stopping = true
 	_active = false
+	framework._session_ended()
 	if _timer != null:
 		_timer.stop()
 	if _save_timer != null:
@@ -384,6 +398,7 @@ func _stop_dedicated(source: String) -> bool:
 
 
 func _on_admin_peer_left(peer_id: int) -> void:
+	framework._peer_left(peer_id)
 	_admin_peers.erase(peer_id)
 	_admin_challenges.erase(peer_id)
 	_admin_last_challenge.erase(peer_id)

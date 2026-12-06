@@ -186,6 +186,7 @@ func late_init() -> void:
 			server_mode = load("res://hood_modloader/server_mode.gd").new(self)
 			server_mode.name = "HoodDedicatedServer"
 			add_child(server_mode)
+			hood.server = server_mode.framework
 			if server_mode.launch_requested() and not has_feature("dedicated_server"):
 				log_error("dedicated server requested, but the BOOT patch is unavailable; refusing a silent headless start")
 				get_tree().quit(2)
