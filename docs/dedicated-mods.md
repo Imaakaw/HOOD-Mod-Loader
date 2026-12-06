@@ -84,6 +84,40 @@ Los ZIP se guardan sin extraerlos, instalarlos ni ejecutar sus scripts. Si el se
 
 Desde la raíz del repositorio, ejecuta `GODOT_BIN=/ruta/a/godot tests/server_framework/run.sh` con Godot 4.5.1, Python 3 y Node.js 18 o posterior. La prueba inicia un directorio privado temporal y verifica la descarga y el rechazo de contenido corrupto. Las misiones se prueban aplicando el parche a un catálogo de prueba.
 
-La suite comprueba con un proyecto de Godot sintético que `override.cfg` selecciona carpetas `user://` distintas antes del primer autoload y que tres perfiles no sobrescriben sus archivos de prueba. Esto no prueba el ejecutable de HOOD, Steam ni el aislamiento de scripts. El reinicio con activación de mods y conexión automática continúa pendiente; hay que verificar la separación de los archivos y el confinamiento en el juego real antes de habilitarlo.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:df1ac6583c1381231109eb6379ef0fc073c216020e118440e8ce82f028883005 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:73a026835da6cb173811e2711d3b752a33761a19d7a1775eb0c8e3d5e2300b18 -->
+
+La suite comprueba con un proyecto de Godot sintético que `override.cfg` selecciona carpetas `user://` distintas antes del primer autoload y que tres perfiles no sobrescriben sus archivos de prueba. Esto no prueba el ejecutable de HOOD, Steam ni el aislamiento de scripts.
+
+## Activar mods en Windows Sandbox (experimental)
+
+Esta prueba requiere Windows Sandbox habilitado, Python 3 en el equipo anfitrión y una instalación nueva de Steam y HOOD **dentro** del Sandbox. El juego y los mods se ejecutan en esa máquina virtual desechable.
+
+1. En el cliente normal, descarga los mods desde **SERVERS**. En los datos del juego, selecciona la generación bajo `hood_mods/server_instances/<directorio>/<servidor>/generations/<hash>` que contiene `manifest.json` y `mods`. Si tienes varias, puedes comparar el campo `server_id` del manifiesto con el del servidor.
+2. En el equipo anfitrión, desde una copia de confianza de este repositorio, ejecuta:
+
+   ```powershell
+   py -3 tools/isolated_mods.py "C:\ruta\a\la\generacion" --network
+   ```
+
+   Abre el archivo `HOOD.wsb` que imprime la herramienta. Solo se monta el paquete nuevo, en modo de solo lectura. La red está desactivada si omites `--network`; actívala para Steam y para jugar, y usa una red donde no queden expuestos recursos privados. El paquete no incluye la instalación personal de HOOD. Los mods se ejecutan con la cuenta del invitado y pueden acceder a sus datos, incluida la sesión de Steam dentro de esa máquina. Usa solo mods de confianza.
+3. Dentro del Sandbox, instala Steam y HOOD. Con el juego cerrado, abre PowerShell en el Sandbox y ejecuta, poniendo la ruta de la instalación nueva:
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\HoodInput\Install-HoodMods.ps1 -GameDir "C:\ruta\a\HOOD"
+   ```
+
+4. Inicia HOOD desde Steam **dentro** del Sandbox. Comprueba que aparezcan los mods en **MODS** y sigue usando Mod Guard para decidir si confías en ellos. Entra al servidor manualmente. `127.0.0.1` dentro del Sandbox se refiere al invitado; usa una dirección alcanzable desde el Sandbox para el servidor y su directorio.
+
+Al cerrar el Sandbox se pierde la instalación del invitado. La herramienta comprueba los hashes de los ZIP antes de compartirlos y no reinicia ni conecta el cliente automáticamente. La ejecución de HOOD y Steam dentro del Sandbox está pendiente de comprobación en Windows.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
