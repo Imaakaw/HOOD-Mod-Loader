@@ -16,6 +16,7 @@ var _config_path := ""
 var _server_files_dir := ""
 var _server_id := ""
 var _server_name := ""
+var _server_mode := ""
 var _directory_url := ""
 var _directory_token := ""
 var _local_shared_mods := false
@@ -124,6 +125,10 @@ func _load_settings() -> bool:
 	_server_name = String(_config.get_value("server", "name", "HOOD Dedicated Server")).strip_edges()
 	if _server_name == "":
 		_server_name = "HOOD Dedicated Server"
+	var configured_mode = _config.get_value("server", "mode", "")
+	_server_mode = ServerDirectory.mode(configured_mode)
+	if configured_mode != "" and _server_mode == "":
+		loader.log_error("invalid server mode; use RP, PvP, Survival, PvE, Sandbox or Custom")
 	_port = clampi(int(_config.get_value("server", "port", Net.DEFAULT_PORT)), 1, 65535)
 	_max_players = clampi(int(_config.get_value("server", "max_players", Net.MAX_PLAYERS)), 2, Net.MAX_PLAYERS)
 	_autosave_minutes = clampi(int(_config.get_value("server", "autosave_minutes", 1)), 1, 60)
@@ -319,6 +324,8 @@ func _send_heartbeat() -> void:
 		"fingerprint": String(HoodModLoader.get_fingerprint()),
 		"shared_mods": _local_shared_mods or _config.get_value("directory", "shared_mods", false) == true,
 	}
+	if _server_mode != "":
+		body["mode"] = _server_mode
 	if loader.net != null:
 		var info: Dictionary = loader.net.my_info()
 		var requirements := {"protocol": 1, "mods": info["mods"]}

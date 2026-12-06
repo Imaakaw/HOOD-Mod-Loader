@@ -15,6 +15,7 @@ if (LOCAL_SHARED_MODS_DIR && (HOST !== "127.0.0.1" || TRUST_PROXY)) {
 const MAX_AGE_MS = 90_000;
 const MAX_BODY_BYTES = 16 * 1024;
 const GAME_ID = "hood";
+const MODES = new Set(["RP", "PVP", "SURVIVAL", "PVE", "SANDBOX", "CUSTOM"]);
 const servers = new Map();
 
 function send(res, code, value) {
@@ -137,6 +138,7 @@ const server = http.createServer(async (req, res) => {
 	}
 	const players = Math.max(0, Math.min(maxPlayers, Number(body.players) || 0));
 	const requirements = modRequirements(body.mod_requirements);
+	const mode = typeof body.mode === "string" ? body.mode.trim().toUpperCase() : "";
 	const row = {
 		id,
 		game_id: GAME_ID,
@@ -149,6 +151,7 @@ const server = http.createServer(async (req, res) => {
 		game_version: clean(body.game_version, 32),
 		loader_version: clean(body.loader_version, 32),
 		fingerprint: clean(body.fingerprint, 64),
+		...(MODES.has(mode) ? { mode } : {}),
 		...(body.shared_mods === true ? { shared_mods: true } : {}),
 		...(requirements ? { mod_requirements: requirements } : {}),
 	};

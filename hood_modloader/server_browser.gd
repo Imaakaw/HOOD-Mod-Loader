@@ -19,6 +19,8 @@ var _directory_edit: LineEdit
 var _server_list: VBoxContainer
 var _filter_button: Button
 var _sort_button: Button
+var _mode_button: Button
+var _selected_mode := ""
 var _available_only := false
 var _sort_by_players := false
 var _directory_panel: VBoxContainer
@@ -131,8 +133,16 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 	_sort_button.tooltip_text = _t("Sort by players")
 	toolbar.add_child(_filter_button)
 	toolbar.add_child(_sort_button)
+	_mode_button = ui.button("MODE: ALL", _cycle_mode, UIThemeLegacy.FONT_MD)
+	_mode_button.tooltip_text = _t("Filter servers by mode")
+	if _wide_layout:
+		toolbar.add_child(_mode_button)
 	toolbar.add_child(ui.button("REFRESH", _refresh_directory, UIThemeLegacy.FONT_MD))
 	box.add_child(toolbar)
+	if not _wide_layout:
+		var mode_row := HBoxContainer.new()
+		mode_row.add_child(_mode_button)
+		box.add_child(mode_row)
 	_search_edit.text_changed.connect(func(_text: String) -> void: _fill_server_list())
 	_search_edit.text_submitted.connect(func(value: String) -> void: _join_search_query(value))
 
@@ -217,6 +227,9 @@ func _fill_server_list() -> void:
 		var public_port := int(public_row.get("port", 0))
 		if public_address == "" or public_port < 1 or public_port > 65535:
 			continue
+		var server_mode := ServerDirectory.mode(public_row.get("mode"))
+		if _selected_mode != "" and server_mode != _selected_mode:
+			continue
 		var public_players := int(public_row.get("players", 0))
 		var public_max := int(public_row.get("max_players", 0))
 		if _available_only and public_max > 0 and public_players >= public_max:
@@ -230,6 +243,8 @@ func _fill_server_list() -> void:
 		if not _matches_filter(query, public_title, public_address, public_motd + " " + game_version + " " + mod_version):
 			continue
 		var public_tags := PackedStringArray(["PUBLIC"])
+		if server_mode != "":
+			public_tags.append(ServerDirectory.mode_label(server_mode))
 		if game_version != "":
 			public_tags.append("HOOD " + game_version)
 		if mod_version != "":
@@ -256,6 +271,8 @@ func _fill_server_list() -> void:
 	var saved_rows := servers()
 	var saved_count := 0
 	for i in saved_rows.size():
+		if _selected_mode != "":
+			continue
 		var saved_row: Dictionary = saved_rows[i]
 		var saved_address := String(saved_row.get("address", "")).strip_edges()
 		var saved_port := int(saved_row.get("port", Net.DEFAULT_PORT))
@@ -269,7 +286,7 @@ func _fill_server_list() -> void:
 			_join.bind(saved_address, saved_port), i)
 		saved_count += 1
 	if saved_count == 0:
-		_server_list.add_child(hood.ui.text(_t("No saved servers."), true))
+		_server_list.add_child(hood.ui.text(_t("Saved servers have no mode.") if _selected_mode != "" else _t("No saved servers."), true))
 
 
 func _add_server_card(title: String, subtitle: String, tags: PackedStringArray, player_text: String,
@@ -381,6 +398,15 @@ func _toggle_filter() -> void:
 	_available_only = not _available_only
 	_filter_button.text = _t("FILTER") + (" *" if _available_only else "")
 	_filter_button.tooltip_text = _t("Show all servers") if _available_only else _t("Hide full servers")
+	_fill_server_list()
+
+
+func _cycle_mode() -> void:
+	var modes: Array = [""] + ServerDirectory.MODES
+	var index := (modes.find(_selected_mode) + 1) % modes.size()
+	_selected_mode = modes[index]
+	var name := _t("ALL") if _selected_mode == "" else _t(ServerDirectory.mode_label(_selected_mode))
+	_mode_button.text = _t("MODE") + ": " + name
 	_fill_server_list()
 
 

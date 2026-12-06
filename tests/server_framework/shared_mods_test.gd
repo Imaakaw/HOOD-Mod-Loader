@@ -12,6 +12,20 @@ class TestUI:
 	func add_menu_button(_label, _callback, _owner, _force, _anchor) -> void: pass
 	func on_node(_type, _callback) -> void: pass
 	func window(_id, _title, _build, _settings) -> void: pass
+	func text_label(value: String, _size: int, _color: Color) -> Label:
+		var label := Label.new()
+		label.text = value
+		return label
+	func text(value: String, _dim: bool) -> Label:
+		var label := Label.new()
+		label.text = value
+		return label
+	func rule() -> Control: return HSeparator.new()
+	func button(value: String, action: Callable, _size: int) -> Button:
+		var button := Button.new()
+		button.text = value
+		button.pressed.connect(action)
+		return button
 
 
 class TestHood:
@@ -234,6 +248,7 @@ func run() -> void:
 	loader.add_child(mode)
 	mode._config_path = "user://demo-config.cfg"
 	mode._config.set_value("server", "id", "game-session")
+	mode._config.set_value("server", "mode", "sUrViVaL")
 	mode._config.set_value("admin", "password", "demo-password")
 	mode._config.set_value("directory", "url", "https://configured.example")
 	mode._config.set_value("directory", "token", "configured-token")
@@ -280,9 +295,37 @@ func run() -> void:
 	assert(not FileAccess.file_exists(browser.DIRECTORY_FILE))
 	var advertised: Array = browser._public_servers.filter(func(row): return row.id == "game-session")
 	assert(advertised.size() == 1 and advertised[0].game_id == "hood" and advertised[0].shared_mods == true)
+	assert(advertised[0].mode == "SURVIVAL")
 	assert(advertised[0].mod_requirements.protocol == 1 and advertised[0].mod_requirements.mods.is_empty(), str(advertised[0]))
 	var published_rows: Array = browser._public_servers.filter(func(row): return row.id == "published")
-	assert(published_rows.size() == 1)
+	assert(published_rows.size() == 1 and published_rows[0].mode == "RP")
+	# Filter the actual directory rows and preserve unknown legacy entries under ALL.
+	browser._server_list = VBoxContainer.new()
+	loader.add_child(browser._server_list)
+	browser._search_edit = LineEdit.new()
+	loader.add_child(browser._search_edit)
+	browser._mode_button = loader.hood.ui.button("MODE: ALL", browser._cycle_mode, UIThemeLegacy.FONT_MD)
+	loader.add_child(browser._mode_button)
+	browser._fill_server_list()
+	assert(_has_label(browser._server_list, "Published from Godot"))
+	assert(_has_label(browser._server_list, "Survival"))
+	browser._mode_button.pressed.emit() # ALL -> RP
+	await process_frame
+	assert(browser._selected_mode == "RP" and browser._mode_button.text == "MODE: RP")
+	assert(not _has_label(browser._server_list, "Published from Godot"))
+	assert(_has_label(browser._server_list, "RP"))
+	browser._mode_button.pressed.emit() # RP -> PvP
+	await process_frame
+	assert(browser._selected_mode == "PVP" and _has_label(browser._server_list, "PvP"))
+	browser._search_edit.text = "not a matching server"
+	browser._fill_server_list()
+	await process_frame
+	assert(not _has_label(browser._server_list, "PvP"))
+	browser._search_edit.text = ""
+	for i in range(5): browser._cycle_mode()
+	await process_frame
+	assert(browser._selected_mode == "" and _has_label(browser._server_list, "Published from Godot"))
+	assert(ServerDirectory.mode([]) == "" and ServerDirectory.mode("unknown") == "")
 	var published_requirements = published_rows[0].mod_requirements
 	assert(published_requirements.protocol == 1)
 	assert(published_requirements.mods["download-smoke-test"].hash == "1234567890abcdef")
@@ -383,3 +426,12 @@ func _wait_for_join_attempt(browser) -> void:
 	while browser._join_pending and Time.get_ticks_msec() < deadline:
 		await process_frame
 	assert(not browser._join_pending)
+
+
+func _has_label(node: Node, target: String) -> bool:
+	if node is Label and node.text == target and not node.is_queued_for_deletion():
+		return true
+	for child in node.get_children():
+		if not child.is_queued_for_deletion() and _has_label(child, target):
+			return true
+	return false

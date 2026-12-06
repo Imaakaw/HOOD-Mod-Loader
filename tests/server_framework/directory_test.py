@@ -129,16 +129,22 @@ with subprocess.Popen(["node", str(directory)], env=env) as server:
         requirements = {"protocol": 1, "mods": {
             "download-smoke-test": {"version": "1", "hash": "1234567890abcdef", "mp": "required"}
         }}
-        heartbeat("published", True, game_id="hood", mod_requirements=requirements)
-        heartbeat("empty", True, game_id="hood", mod_requirements=requirements)
+        heartbeat("published", True, game_id="hood", mod_requirements=requirements, mode="RP")
+        heartbeat("empty", True, game_id="hood", mod_requirements=requirements, mode="pVp")
         heartbeat("legacy", False)
         for server_id in ["oversized", "bad-name", "bad-zip"]:
             heartbeat(server_id, True, game_id="hood")
+        heartbeat("bad-name", True, game_id="hood", mode={"invalid": "RP"})
+        heartbeat("oversized", True, game_id="hood", mode="invented")
         heartbeat("foreign", False, status=400, game_id="another-game")
         rows = json.loads(get("/api/servers"))["servers"]
         assert {row["id"]: row["game_id"] for row in rows} == {
             "published": "hood", "empty": "hood", "legacy": "hood", "oversized": "hood", "bad-name": "hood", "bad-zip": "hood"
         }
+        indexed = {row["id"]: row for row in rows}
+        assert indexed["published"]["mode"] == "RP"
+        assert indexed["empty"]["mode"] == "PVP"
+        assert all("mode" not in indexed[key] for key in ["legacy", "bad-name", "oversized"])
         assert next(row for row in rows if row["id"] == "published")["mod_requirements"] == requirements
         assert "mod_requirements" not in next(row for row in rows if row["id"] == "legacy")
         expect_code("/api/servers/oversized/mods", "ARCHIVE_TOO_LARGE")
@@ -172,6 +178,12 @@ with subprocess.Popen(["node", str(directory)], env=env) as server:
                 assert "PASS: dedicated launch and quest catalog" in result.stdout
             finally:
                 corrupt.shutdown()
+        # Real HTTP registration accepts every documented mode and canonicalizes it.
+        for label, expected in [("rp", "RP"), ("PvP", "PVP"), ("Survival", "SURVIVAL"),
+                                ("PvE", "PVE"), ("Sandbox", "SANDBOX"), ("Custom", "CUSTOM")]:
+            heartbeat("legacy", False, mode=label)
+            row = next(row for row in json.loads(get("/api/servers"))["servers"] if row["id"] == "legacy")
+            assert row["mode"] == expected
     finally:
         server.terminate()
 
