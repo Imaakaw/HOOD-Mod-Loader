@@ -6,6 +6,7 @@ extends CanvasLayer
 signal finished
 
 const DIR := "res://hood_modloader/splash/"
+const SplashAssets := preload("res://hood_modloader/splash/assets.gd")
 const LAYER := 61
 const PURPLE := Color(0.62, 0.2, 1.0)
 const YELLOW := Color(1.0, 0.83, 0.1)
@@ -83,6 +84,9 @@ var _loops := 0
 var _last_t := 0.0
 var _music_bus := -1
 var _music_was_muted := false
+var _assets: SplashAssets
+var _logo_image: Image
+var _song_bytes := PackedByteArray()
 
 
 func _ready() -> void:
@@ -90,8 +94,49 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(DIR + "splash.json"))
 	cfg = parsed if parsed is Dictionary else {}
+	set_process(false)
+	_root = Control.new()
+	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_root)
+	var background := ColorRect.new()
+	background.color = Color.BLACK
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(background)
+	var loading := Label.new()
+	loading.text = "Loading splash...  ·  SPACE / ESC to skip"
+	loading.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_root.add_child(loading)
+	_assets = SplashAssets.new()
+	add_child(_assets)
+	_assets.completed.connect(func(logo, song): _on_assets_ready.call_deferred(logo, song), CONNECT_ONE_SHOT)
+	_assets.start(cfg)
+
+
+func _on_assets_ready(logo: PackedByteArray, song: PackedByteArray) -> void:
+	if _done or _ending:
+		return
+	var img := Image.new()
+	if logo.is_empty() or song.is_empty() or _decode_logo(img, logo) != OK or img.is_empty():
+		var core = get_tree().root.get_node_or_null(^"HoodModLoader")
+		if core != null and core.has_method("log_error"):
+			core.log_error("splash assets unavailable or invalid; intro skipped")
+		_finish()
+		return
+	_logo_image = img
+	_song_bytes = song
+	_assets.queue_free()
+	_root.queue_free()
 	_build()
 	_start_song()
+	set_process(true)
+
+
+static func _decode_logo(img: Image, bytes: PackedByteArray) -> Error:
+	if bytes.size() >= 3 and bytes[0] == 0xff and bytes[1] == 0xd8 and bytes[2] == 0xff:
+		return img.load_jpg_from_buffer(bytes)
+	if bytes.size() >= 12 and bytes.slice(0, 4).get_string_from_ascii() == "RIFF" and bytes.slice(8, 12).get_string_from_ascii() == "WEBP":
+		return img.load_webp_from_buffer(bytes)
+	return img.load_png_from_buffer(bytes)
 
 
 func _f(key: String, fallback: float) -> float:
@@ -170,9 +215,7 @@ func _build() -> void:
 	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_logo.custom_minimum_size = Vector2(logo_h * 1.08, logo_h)
 	_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var img := Image.load_from_file(DIR + String(cfg.get("logo", "logo.png")))
-	if img != null and not img.is_empty():
-		_logo.texture = ImageTexture.create_from_image(img)
+	_logo.texture = ImageTexture.create_from_image(_logo_image)
 	_mat = ShaderMaterial.new()
 	_mat.shader = _reveal_shader()
 	_mat.set_shader_parameter(&"reveal", 0.0)
@@ -230,11 +273,9 @@ func _reveal_shader() -> Shader:
 
 
 func _start_song() -> void:
-	var path := DIR + String(cfg.get("song", ""))
-	if not FileAccess.file_exists(path):
-		return
 	var mp3 := AudioStreamMP3.new()
-	mp3.data = FileAccess.get_file_as_bytes(path)
+	mp3.data = _song_bytes
+	_song_bytes.clear()
 	mp3.loop = bool(cfg.get("loop", true))
 	_player = AudioStreamPlayer.new()
 	_player.stream = mp3

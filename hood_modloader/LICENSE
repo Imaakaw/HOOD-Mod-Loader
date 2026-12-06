@@ -22,9 +22,9 @@ SOFTWARE.
 
 ---------------------------------------------------------------------------
 Not covered by this license:
-- hood_modloader/splash/logo.png and docs/images/logo.png (the HOOD Mod Loader
+- The splash logo and docs/images/logo.png (the HOOD Mod Loader
   logo): (c) JuCyCaaT, all rights reserved.
-- hood_modloader/splash/jet_set.mp3 ("JET SET!" by XmegaLxl): (c) its author.
+- The splash music ("JET SET!" by XmegaLxl): (c) its author.
   It is not MIT; ask its author before reusing or redistributing it.
 - HOOD, its code, art and names: (c) AOZ. This project contains none of the
   game's files.

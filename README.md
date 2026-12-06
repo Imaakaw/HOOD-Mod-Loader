@@ -233,12 +233,20 @@ hood_modloader/
   security/mod_guard.gd   Mod Guard: the checks run on every mod before it loads
   classic_mods.gd         runs mods made for override.cfg (places their files, starts their autoloads)
   api/                    the `hood` object mods receive (items, vehicles, phone, quests, ui...)
-  splash/                 splash screen (script, timing, logo, song)
+  splash/                 splash screen, timing and remote asset URLs
   lang/                   the loader's translations
   guides/                 guides for mod developers, 12 languages
 mods/                     the two example mods (with lang/)
 tools/                    dev tools: Python decompiler, beat analysis for the splash
 ```
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e52335492c6179506100e0075c327c4d999fdf99c169c1a7597f10ac92a2880b -->
+
+The splash downloads its logo and music from the configured URLs and caches verified copies. When unavailable, the splash is skipped. See [splash asset configuration](docs/splash-assets.md).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The loader is plain GDScript: there is nothing to build. To work on it, copy `override.cfg`, `hood_modloader` and `mods` next to `HOOD.exe`, edit them there and restart HOOD. The log in `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log` tells you what loaded, what was patched and what failed.
 

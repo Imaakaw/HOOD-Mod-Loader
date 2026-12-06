@@ -1,7 +1,5 @@
 {
 	"_comment": "Times are seconds into the song, which plays from the start. The text is sprayed on right away; the logo is sprayed in 7 pulses on the song's first beats (JET SET!, 110 BPM, one beat = 0.5454 s) and is complete when the drum line kicks in at 3.808 s, then bounces on every beat. hold_until_skip: stays (song looping) until SPACE/ESC.",
-	"song": "jet_set.mp3",
-	"logo": "logo.png",
 	"words": [
 		{
 			"text": "HOOD",
@@ -34,5 +32,9 @@
 	"hold_until_skip": true,
 	"volume_db": -3.0,
 	"fade_at": 10.354,
-	"end_at": 10.9
+	"end_at": 10.9,
+	"song_url": "https://r2.fivemanage.com/IYe23RnsOjNFIT5VEhHdq/jet_set.mp3",
+	"song_sha256": "e4400fde18198d83ffb46ef855672b401047883087ae3496676d5382fb0a43b2",
+	"logo_url": "https://r2.fivemanage.com/IYe23RnsOjNFIT5VEhHdq/logo.png",
+	"logo_sha256": "5e43fb93f97e7ac5224cda2ea8edff2400d9f9ebf7dc15f1cb9dd22f6753f1bf"
 }

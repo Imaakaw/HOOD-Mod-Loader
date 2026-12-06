@@ -11,6 +11,8 @@ cp "$root_dir/hood_modloader/server_mode.gd" "$root_dir/hood_modloader/server_fr
 cp "$root_dir"/hood_modloader/{server_launch,server_web_admin,sandbox_launch,server_favorites,server_downloads,server_instances,server_browser,server_directory,core_patches,script_patcher,gdc_source,mod_loader,classic_mods,voice_chat}.gd "$test_dir/hood_modloader/"
 cp "$root_dir"/hood_modloader/server_directory.cfg "$test_dir/hood_modloader/"
 mkdir -p "$test_dir/hood_modloader/compat/gml" "$test_dir/hood_modloader/security"
+mkdir -p "$test_dir/hood_modloader/splash"
+cp "$root_dir"/hood_modloader/splash/{assets.gd,splash.gd,splash.json} "$test_dir/hood_modloader/splash/"
 cp "$root_dir"/hood_modloader/compat/{universal,overlay}.gd "$test_dir/hood_modloader/compat/"
 cp "$root_dir"/hood_modloader/compat/gml/{bridge,gml}.gd "$test_dir/hood_modloader/compat/gml/"
 cp "$root_dir/hood_modloader/security/mod_guard.gd" "$test_dir/hood_modloader/security/"
@@ -42,6 +44,18 @@ XDG_DATA_HOME="$test_dir/unpacked-data" "$godot_bin" --headless --path "$test_di
 cat "$test_dir/unpacked.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/unpacked.log"; then exit 1; fi
 grep -q '^PASS: missing unpacked directory and stale mod cleanup$' "$test_dir/unpacked.log"
+
+python3 "$root_dir/tests/server_framework/splash_assets_test.py" "$(command -v "$godot_bin")" "$test_dir"
+XDG_DATA_HOME="$test_dir/splash-lifecycle-data" "$godot_bin" --headless --path "$test_dir" --script res://splash_lifecycle_test.gd --quit-after 1800 > "$test_dir/splash-lifecycle.log" 2>&1 || { cat "$test_dir/splash-lifecycle.log"; exit 1; }
+cat "$test_dir/splash-lifecycle.log"
+if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/splash-lifecycle.log"; then exit 1; fi
+grep -q '^PASS: splash failure and skip resume the intro$' "$test_dir/splash-lifecycle.log"
+if [ "${HOOD_SPLASH_LIVE:-0}" = 1 ]; then
+	XDG_DATA_HOME="$test_dir/splash-live-data" "$godot_bin" --headless --path "$test_dir" --script res://splash_live_test.gd --quit-after 1800 > "$test_dir/splash-live.log" 2>&1 || { cat "$test_dir/splash-live.log"; exit 1; }
+	cat "$test_dir/splash-live.log"
+	if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/splash-live.log"; then exit 1; fi
+	grep -q '^PASS: real URL splash image and audio loaded; skip resumes intro$' "$test_dir/splash-live.log"
+fi
 
 "$godot_bin" --headless --path "$test_dir" --script res://network_test.gd --quit-after 1800 > "$test_dir/network.log" 2>&1 || { cat "$test_dir/network.log"; exit 1; }
 cat "$test_dir/network.log"
