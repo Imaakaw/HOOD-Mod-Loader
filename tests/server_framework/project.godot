@@ -1,0 +1,8 @@
+[application]
+config/name="HOOD Server Framework Tests"
+[autoload]
+HoodModLoader="*res://hood_loader_stub.gd"
+Net="*res://net_stub.gd"
+GameConfig="*res://game_config_stub.gd"
+SaveGame="*res://save_game_stub.gd"
+UIManager="*res://ui_manager_stub.gd"
