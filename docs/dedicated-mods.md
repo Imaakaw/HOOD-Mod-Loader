@@ -66,4 +66,12 @@ Los ZIP se guardan sin extraerlos, instalarlos ni ejecutar sus scripts. Si el se
 
 ## Prueba de desarrollo
 
-Desde la raíz del repositorio, ejecuta `GODOT_BIN=/ruta/a/godot tests/server_framework/run.sh` con Godot 4.5.1, Python 3 y Node.js 18 o posterior. La prueba inicia un directorio privado temporal y verifica la descarga y el rechazo de contenido corrupto. Las misiones se prueban aplicando el parche a un catálogo de prueba; queda pendiente verificar el comportamiento en HOOD.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:95cb80223b49cc597b9bb7412957dba6bbb781688f74c2a662300809ff01c6ba -->
+
+Desde la raíz del repositorio, ejecuta `GODOT_BIN=/ruta/a/godot tests/server_framework/run.sh` con Godot 4.5.1, Python 3 y Node.js 18 o posterior. La prueba inicia un directorio privado temporal y verifica la descarga y el rechazo de contenido corrupto. Las misiones se prueban aplicando el parche a un catálogo de prueba.
+
+La suite comprueba con un proyecto de Godot sintético que `override.cfg` selecciona carpetas `user://` distintas antes del primer autoload y que tres perfiles no sobrescriben sus archivos de prueba. Esto no prueba el ejecutable de HOOD, Steam ni el aislamiento de scripts. El reinicio con activación de mods y conexión automática continúa pendiente; hay que verificar la separación de los archivos y el confinamiento en el juego real antes de habilitarlo.
+
+<!-- /coderabbit-ai-generated:v1 -->

@@ -42,4 +42,5 @@ cat "$test_dir/sync.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/sync.log"; then exit 1; fi
 grep -q '^PASS: ENet handshake, mod messages, late shared state, payload limits and session cleanup$' "$test_dir/sync.log"
 
+python3 "$root_dir/tests/server_framework/user_data_isolation_test.py" "$(command -v "$godot_bin")"
 python3 "$root_dir/tests/server_framework/directory_test.py" "$root_dir" "$test_dir" "$(command -v "$godot_bin")"
