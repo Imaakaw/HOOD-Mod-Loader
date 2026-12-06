@@ -39,6 +39,11 @@ func _ready() -> void:
 	if relay_only:
 		set_process(false)
 		return
+	multiplayer.peer_disconnected.connect(_release_voice)
+	multiplayer.server_disconnected.connect(_clear_voices)
+	var game_net := get_node_or_null("/root/Net")
+	if game_net != null and game_net.has_signal("session_ended"):
+		game_net.connect("session_ended", _on_session_ended)
 	enabled = bool(_read().get("voice_chat", true))
 	if Engine.has_singleton("Steam"):
 		_steam = Engine.get_singleton("Steam")
@@ -61,6 +66,31 @@ func _ready() -> void:
 	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.visible = false
 	layer.add_child(_hud)
+
+
+func _exit_tree() -> void:
+	_clear_voices()
+
+
+func _on_session_ended(_reason) -> void:
+	_clear_voices()
+
+
+func _clear_voices() -> void:
+	for peer in _voices.keys():
+		_release_voice(peer)
+
+
+func _release_voice(peer: int) -> void:
+	var voice: Dictionary = _voices.get(peer, {})
+	_voices.erase(peer)
+	var player = voice.get("player")
+	if is_instance_valid(player):
+		player.stop()
+		player.queue_free()
+	var icon = voice.get("icon")
+	if is_instance_valid(icon):
+		icon.queue_free()
 
 
 ## One of the icons in hood_modloader/voice/, drawn on a white background: shrunk, the white made transparent and
@@ -210,8 +240,11 @@ func play(speaker: int, data: PackedByteArray) -> void:
 
 func _voice_of(peer: int) -> Dictionary:
 	var v: Dictionary = _voices.get(peer, {})
-	if not v.is_empty() and is_instance_valid(v["player"]) and (v["player"] as Node).is_inside_tree():
-		return v
+	if not v.is_empty():
+		var player = v.get("player")
+		if is_instance_valid(player) and player.is_inside_tree() and not player.is_queued_for_deletion():
+			return v
+		_release_voice(peer)
 	for p in get_tree().get_nodes_in_group(&"player"):
 		if p is Node3D and ((p as Node).get_multiplayer_authority() == peer or String((p as Node).name) == str(peer)):
 			return _attach(peer, p)
@@ -254,10 +287,12 @@ func _attach(peer: int, body: Node3D) -> Dictionary:
 func _show(on: bool) -> void:
 	_hud.visible = on and _talking
 	var now := Time.get_ticks_msec()
-	for peer in _voices:
+	for peer in _voices.keys():
 		var v: Dictionary = _voices[peer]
 		var icon = v.get("icon")
-		if not is_instance_valid(icon) or not is_instance_valid(v["anchor"]):
+		var body = v.get("anchor")
+		if not is_instance_valid(icon) or not icon.is_inside_tree() or not is_instance_valid(body) or body.is_queued_for_deletion():
+			_release_voice(peer)
 			continue
 		(icon as Sprite3D).visible = now - int(v["at"]) < SHOW_MS
 		if (icon as Sprite3D).visible:

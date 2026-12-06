@@ -169,6 +169,23 @@ func run() -> void:
 	while Time.get_ticks_msec() < deadline and clients.any(func(c): return c.get_shared("example", "counter") != 9):
 		await process_frame
 	assert(clients.all(func(c): return c.get_shared("example", "counter") == 9))
+	# Removing the character must release audio even before the peer leaves.
+	var body := Node3D.new()
+	client_roots[1].add_child(body)
+	var sender_id: int = clients[0].my_id()
+	var vanished: WeakRef = weakref(recipient._attach(sender_id, body)["playback"])
+	assert(vanished.get_ref() != null)
+	body.queue_free()
+	await process_frame
+	recipient._show(false)
+	assert(recipient._voices.is_empty())
+	assert(vanished.get_ref() == null)
+
+	# ENet peer departure must free voice resources even if the character outlives it.
+	var remaining_body := Node3D.new()
+	client_roots[1].add_child(remaining_body)
+	var stream: WeakRef = weakref(recipient._attach(sender_id, remaining_body)["playback"])
+	assert(stream.get_ref() != null)
 	await create_timer(1.2).timeout
 	for i in range(client_peers.size()):
 		client_peers[i].disconnect_peer(1)
@@ -176,6 +193,12 @@ func run() -> void:
 		while Time.get_ticks_msec() < deadline and host.loader_peers.size() > client_peers.size() - i - 1:
 			await process_frame
 		assert(host.loader_peers.size() == client_peers.size() - i - 1)
+		if i == 0:
+			while Time.get_ticks_msec() < deadline and stream.get_ref() != null:
+				await process_frame
+			assert(recipient._voices.is_empty())
+			assert(remaining_body.get_child_count() == 0)
+			assert(stream.get_ref() == null)
 	assert(host.loader_peers.is_empty())
 	assert(clients.all(func(c): return c.shared.is_empty()))
 	var reconnect_peer = ENetMultiplayerPeer.new()
@@ -187,6 +210,14 @@ func run() -> void:
 	assert(host.loader_peers.size() == 1)
 	assert(clients[0].get_shared("example", "counter") == 9)
 	assert(clients[0].get_shared("example", "stale", null) == null)
+	var reconnect_body := Node3D.new()
+	client_roots[0].add_child(reconnect_body)
+	var reconnect_stream: WeakRef = weakref(sender._attach(1, reconnect_body)["playback"])
+	assert(reconnect_stream.get_ref() != null)
+	root.get_node("Net").session_ended.emit("test")
+	await process_frame
+	assert(sender._voices.is_empty() and reconnect_body.get_child_count() == 0)
+	assert(reconnect_stream.get_ref() == null)
 	await create_timer(1.2).timeout
 	reconnect_peer.disconnect_peer(1)
 	deadline = Time.get_ticks_msec() + 5000
