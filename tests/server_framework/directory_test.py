@@ -35,7 +35,15 @@ base = f"http://127.0.0.1:{port}"
 
 class CorruptDirectory(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.endswith("/mods"):
+        if self.path == "/api/servers":
+            body = json.dumps({"servers": [
+                {"id": "hood", "game_id": "hood"},
+                {"id": "old-hood"},
+                {"id": "other", "game_id": "another-game"},
+                {"id": "malformed", "game_id": []},
+                "invalid row",
+            ]}).encode()
+        elif self.path.endswith("/mods"):
             body = json.dumps({
                 "schema_version": 1,
                 "packages": [{"sha256": digest, "size": len(archive_bytes)}],
@@ -56,16 +64,20 @@ def get(path):
         return response.read()
 
 
-def heartbeat(server_id, shared_mods):
+def heartbeat(server_id, shared_mods, *, status=200, **metadata):
     request = Request(
         base + "/api/heartbeat",
         data=json.dumps({
             "id": server_id, "port": 27015, "max_players": 8, "shared_mods": shared_mods,
+            **metadata,
         }).encode(),
         headers={"Authorization": "Bearer directory-test-only", "Content-Type": "application/json"},
     )
-    with urlopen(request, timeout=2) as response:
-        assert response.status == 200
+    try:
+        with urlopen(request, timeout=2) as response:
+            assert response.status == status
+    except HTTPError as error:
+        assert error.code == status
 
 
 def expect_status(path, status):
@@ -93,9 +105,11 @@ with subprocess.Popen(["node", str(directory)], env=env) as server:
                 time.sleep(0.03)
         else:
             raise RuntimeError("Directory did not become ready")
-        heartbeat("published", True)
+        heartbeat("published", True, game_id="hood")
         heartbeat("legacy", False)
-        assert len(json.loads(get("/api/servers"))["servers"]) == 2
+        heartbeat("foreign", False, status=400, game_id="another-game")
+        rows = json.loads(get("/api/servers"))["servers"]
+        assert {row["id"]: row["game_id"] for row in rows} == {"published": "hood", "legacy": "hood"}
         expect_status("/api/servers/legacy/mods", 404)
         expect_status("/api/servers/unlisted/mods", 404)
         manifest = json.loads(get("/api/servers/published/mods"))

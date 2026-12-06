@@ -4,6 +4,7 @@ extends Node
 
 const ServerLaunch := preload("res://hood_modloader/server_launch.gd")
 const ServerFramework := preload("res://hood_modloader/server_framework.gd")
+const ServerDirectory := preload("res://hood_modloader/server_directory.gd")
 const CONFIG_NAME := "hood_server.cfg"
 const SLOT_STATE := "user://hood_mods/server_slots.json"
 const HEARTBEAT_SECONDS := 25.0
@@ -71,7 +72,7 @@ func _ready() -> void:
 	_save_timer.timeout.connect(_save_world)
 	Net.session_started.connect(_on_session_started)
 	if Net.has_signal("session_ended"):
-		Net.session_ended.connect(func(_reason) -> void: framework._session_ended())
+		Net.session_ended.connect(_on_session_ended)
 	if loader.hood != null:
 		loader.hood.player_ready.connect(_on_local_player_ready)
 	_server_files_dir = _requested_server_files_dir()
@@ -203,6 +204,11 @@ func _on_session_started() -> void:
 	_send_heartbeat()
 
 
+func _on_session_ended(_reason) -> void:
+	_timer.stop()
+	framework._session_ended()
+
+
 func _on_local_player_ready(player: Node) -> void:
 	if not is_instance_valid(player) or int(player.get("peer_id")) != NetUtil.SERVER_ID:
 		return
@@ -274,7 +280,7 @@ func _park_host_actor(player: Node) -> void:
 
 
 func _send_heartbeat() -> void:
-	if not _active or _request_busy:
+	if not _active or not framework.is_running() or not Net.is_server() or _request_busy:
 		return
 	if _directory_url == "":
 		_log_directory_error("Set directory.url in hood_server.cfg to publish this server")
@@ -288,6 +294,7 @@ func _send_heartbeat() -> void:
 		return
 	var body := {
 		"id": _server_id,
+		"game_id": ServerDirectory.GAME_ID,
 		"name": _server_name,
 		"motd": String(_config.get_value("server", "motd", "")),
 		"port": _port,

@@ -10,6 +10,7 @@ const TOKEN = process.env.DIRECTORY_TOKEN || "";
 const TRUST_PROXY = process.env.TRUST_PROXY === "1";
 const MAX_AGE_MS = 90_000;
 const MAX_BODY_BYTES = 16 * 1024;
+const GAME_ID = "hood";
 const servers = new Map();
 
 function send(res, code, value) {
@@ -102,6 +103,10 @@ const server = http.createServer(async (req, res) => {
 		return send(res, 400, { error: error.message });
 	}
 	if (!body || typeof body !== "object" || Array.isArray(body)) return send(res, 400, { error: "invalid heartbeat" });
+	// Existing HOOD servers do not send game_id.
+	if (Object.hasOwn(body, "game_id") && body.game_id !== GAME_ID) {
+		return send(res, 400, { error: "unsupported game" });
+	}
 	const id = clean(body.id, 64);
 	const port = Number(body.port);
 	const maxPlayers = Number(body.max_players);
@@ -112,6 +117,7 @@ const server = http.createServer(async (req, res) => {
 	const players = Math.max(0, Math.min(maxPlayers, Number(body.players) || 0));
 	const row = {
 		id,
+		game_id: GAME_ID,
 		name: clean(body.name, 64) || "HOOD Dedicated Server",
 		motd: clean(body.motd, 160),
 		address: clientAddress(req),

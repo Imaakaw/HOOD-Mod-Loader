@@ -2,6 +2,7 @@ extends RefCounted
 ## SERVERS menu for a self-hosted public directory plus the existing saved ENet address list.
 
 const ServerDownloads := preload("res://hood_modloader/server_downloads.gd")
+const ServerDirectory := preload("res://hood_modloader/server_directory.gd")
 const FILE := "user://hood_mods/servers.json"
 const DIRECTORY_FILE := "user://hood_mods/server_directory_url.txt"
 const WINDOW := &"hood_servers"
@@ -177,8 +178,8 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_status)
 	_fill_server_list()
-	if _read_directory_url() != "":
-		_refresh_directory()
+	if _directory_edit.text != "":
+		_refresh_directory(false)
 
 
 func _fill_server_list() -> void:
@@ -426,7 +427,7 @@ func _remove_saved(index: int) -> void:
 	_fill_server_list()
 
 
-func _refresh_directory() -> void:
+func _refresh_directory(remember := true) -> void:
 	if _directory_edit == null or not is_instance_valid(_directory_edit):
 		return
 	var base := _directory_edit.text.strip_edges().trim_suffix("/")
@@ -439,7 +440,8 @@ func _refresh_directory() -> void:
 	if not base.begins_with("https://") and not _is_local_http(base):
 		_say(_t("Public directory URLs must use HTTPS."), true)
 		return
-	_save_directory_url(base)
+	if remember:
+		_save_directory_url(base)
 	if _http_busy:
 		_say(_t("Loading public servers..."), false)
 		return
@@ -466,14 +468,19 @@ func _on_directory_completed(result: int, response_code: int, _headers: PackedSt
 		_say(_t("Could not read the server directory: %s") % "invalid response", true)
 		return
 	_listed_directory_base = _directory_request_base
-	_public_servers = rows
+	# Old HOOD-only directories do not send game_id.
+	_public_servers = rows.filter(func(row) -> bool:
+		if not row is Dictionary:
+			return false
+		var game_id = row.get("game_id", ServerDirectory.GAME_ID)
+		return game_id is String and game_id == ServerDirectory.GAME_ID)
 	_fill_server_list()
 	_say(_t("Servers found: %d") % _public_servers.size(), false)
 
 
 func _read_directory_url() -> String:
 	if not FileAccess.file_exists(DIRECTORY_FILE):
-		return ""
+		return ServerDirectory.default_url()
 	return FileAccess.get_file_as_string(DIRECTORY_FILE).strip_edges().trim_suffix("/")
 
 

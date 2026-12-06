@@ -4,6 +4,7 @@ const CorePatches := preload("res://hood_modloader/core_patches.gd")
 const Patcher := preload("res://hood_modloader/script_patcher.gd")
 const ServerLaunch := preload("res://hood_modloader/server_launch.gd")
 const ServerDownloads := preload("res://hood_modloader/server_downloads.gd")
+const ServerDirectory := preload("res://hood_modloader/server_directory.gd")
 
 
 class TestUI:
@@ -13,6 +14,7 @@ class TestUI:
 
 
 class TestHood:
+	signal player_ready(player)
 	var ui := TestUI.new()
 
 
@@ -91,6 +93,45 @@ func run() -> void:
 	root.add_child(loader)
 	var browser = load("res://hood_modloader/server_browser.gd").new(loader)
 	var net := root.get_node("Net")
+	var mode = load("res://hood_modloader/server_mode.gd").new(loader)
+	loader.add_child(mode)
+	mode._directory_url = base
+	mode._directory_token = "directory-test-only"
+	mode._server_id = "game-session"
+	mode._server_name = "Published from Godot"
+	mode._active = true
+	net.server = true
+	mode._send_heartbeat()
+	assert(not mode._request_busy)
+	net.session_started.emit()
+	assert(mode._request_busy and not mode._timer.is_stopped())
+	await mode._heartbeat.request_completed
+	net.session_ended.emit("closed")
+	assert(mode._timer.is_stopped())
+	mode._send_heartbeat()
+	assert(not mode._request_busy)
+	net.server = false
+
+	var config := ConfigFile.new()
+	config.set_value("directory", "url", base + "/")
+	assert(config.save(ServerDirectory.DEFAULT_CONFIG) == OK)
+	assert(browser._read_directory_url() == base)
+	browser._directory_edit = LineEdit.new()
+	loader.add_child(browser._directory_edit)
+	browser._directory_edit.text = browser._read_directory_url()
+	browser._refresh_directory(false)
+	assert(browser._http_busy)
+	await browser._http.request_completed
+	assert(not FileAccess.file_exists(browser.DIRECTORY_FILE))
+	var advertised: Array = browser._public_servers.filter(func(row): return row.id == "game-session")
+	assert(advertised.size() == 1 and advertised[0].game_id == "hood")
+	browser._directory_edit.text = bad_base
+	browser._refresh_directory()
+	assert(browser._http_busy)
+	await browser._http.request_completed
+	assert(browser._public_servers.map(func(row): return row.id) == ["hood", "old-hood"])
+	assert(browser._read_directory_url() == bad_base)
+
 	DirAccess.remove_absolute(cached)
 	assert(not FileAccess.file_exists(cached))
 	browser._join_public("127.0.0.1", 27015, "published", true, base)
