@@ -140,3 +140,29 @@ with subprocess.Popen(["node", str(directory)], env=env) as server:
                 corrupt.shutdown()
     finally:
         server.terminate()
+
+# The local demo serves the server's actual shared folder without a copied publication tree.
+local_env = {**env, "HOOD_LOCAL_SHARED_MODS_DIR": str(published)}
+with subprocess.Popen(["node", str(directory)], env=local_env) as server:
+    try:
+        for _ in range(100):
+            try:
+                get("/health")
+                break
+            except URLError:
+                if server.poll() is not None:
+                    raise
+                time.sleep(0.03)
+        else:
+            raise RuntimeError("Local directory did not become ready")
+        heartbeat("local-demo", True, game_id="hood")
+        manifest = json.loads(get("/api/servers/local-demo/mods"))
+        assert manifest["packages"][0]["sha256"] == digest
+        assert get("/api/servers/local-demo/mods/" + digest) == archive_bytes
+        expect_status("/api/servers/unlisted/mods", 404)
+    finally:
+        server.terminate()
+        server.wait(timeout=5)
+
+bad_env = {**local_env, "HOST": "0.0.0.0"}
+assert subprocess.run(["node", str(directory)], env=bad_env, capture_output=True, timeout=5).returncode != 0

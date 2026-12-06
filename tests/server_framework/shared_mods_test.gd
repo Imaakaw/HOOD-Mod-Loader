@@ -95,8 +95,20 @@ func run() -> void:
 	var net := root.get_node("Net")
 	var mode = load("res://hood_modloader/server_mode.gd").new(loader)
 	loader.add_child(mode)
-	mode._directory_url = base
-	mode._directory_token = "directory-test-only"
+	mode._config_path = "user://demo-config.cfg"
+	mode._config.set_value("server", "id", "game-session")
+	mode._config.set_value("admin", "password", "demo-password")
+	mode._config.set_value("directory", "url", "https://configured.example")
+	mode._config.set_value("directory", "token", "configured-token")
+	OS.set_environment("HOOD_LOCAL_DIRECTORY_URL", "http://not-local.invalid")
+	OS.set_environment("HOOD_LOCAL_DIRECTORY_TOKEN", "directory-test-only")
+	assert(mode._load_settings())
+	assert(mode._directory_url == "https://configured.example" and not mode._local_shared_mods)
+	OS.set_environment("HOOD_LOCAL_DIRECTORY_URL", base)
+	assert(mode._load_settings())
+	assert(mode._directory_url == base and mode._directory_token == "directory-test-only" and mode._local_shared_mods)
+	OS.unset_environment("HOOD_LOCAL_DIRECTORY_URL")
+	OS.unset_environment("HOOD_LOCAL_DIRECTORY_TOKEN")
 	mode._server_id = "game-session"
 	mode._server_name = "Published from Godot"
 	mode._active = true
@@ -124,7 +136,7 @@ func run() -> void:
 	await browser._http.request_completed
 	assert(not FileAccess.file_exists(browser.DIRECTORY_FILE))
 	var advertised: Array = browser._public_servers.filter(func(row): return row.id == "game-session")
-	assert(advertised.size() == 1 and advertised[0].game_id == "hood")
+	assert(advertised.size() == 1 and advertised[0].game_id == "hood" and advertised[0].shared_mods == true)
 	browser._directory_edit.text = bad_base
 	browser._refresh_directory()
 	assert(browser._http_busy)

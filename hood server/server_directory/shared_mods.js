@@ -11,12 +11,19 @@ const ARCHIVE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,90}\.zip$/i;
 const HASH = /^[a-f0-9]{64}$/;
 const SERVER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-async function index(root, id) {
-	if (!root || !SERVER_ID.test(id)) return null;
-	let folder = root;
-	for (const segment of [id, "mods", "shared"]) {
-		folder = path.join(folder, segment);
+async function index(root, id, localFolder) {
+	if (!SERVER_ID.test(id)) return null;
+	let folder;
+	if (localFolder) {
+		folder = localFolder;
 		if (!(await lstat(folder)).isDirectory()) return null;
+	} else {
+		if (!root) return null;
+		folder = root;
+		for (const segment of [id, "mods", "shared"]) {
+			folder = path.join(folder, segment);
+			if (!(await lstat(folder)).isDirectory()) return null;
+		}
 	}
 	const archives = [];
 	let total = 0;
@@ -48,7 +55,7 @@ function sha256(data) {
 	return crypto.createHash("sha256").update(data).digest("hex");
 }
 
-function handler(root, send, isPublished) {
+function handler(root, send, isPublished, localFolder = "") {
 	let active = 0;
 	const indexes = new Map();
 	return async (pathname, res) => {
@@ -69,7 +76,7 @@ function handler(root, send, isPublished) {
 		active++;
 		try {
 			if (!hash) {
-				const rows = await index(root, id);
+				const rows = await index(root, id, localFolder);
 				if (!rows) throw new Error("invalid shared mod directory");
 				const published = new Map();
 				const packages = [];
@@ -89,7 +96,7 @@ function handler(root, send, isPublished) {
 				return true;
 			}
 			// Recheck the allowed path and the exact bytes before serving.
-			const rows = await index(root, id);
+			const rows = await index(root, id, localFolder);
 			const current = rows?.find((item) => item.file === row.file && item.size === row.size);
 			if (!current) throw new Error("archive changed");
 			const data = await checkedBytes(current);

@@ -8,6 +8,10 @@ const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number.parseInt(process.env.PORT || "8790", 10);
 const TOKEN = process.env.DIRECTORY_TOKEN || "";
 const TRUST_PROXY = process.env.TRUST_PROXY === "1";
+const LOCAL_SHARED_MODS_DIR = process.env.HOOD_LOCAL_SHARED_MODS_DIR || "";
+if (LOCAL_SHARED_MODS_DIR && (HOST !== "127.0.0.1" || TRUST_PROXY)) {
+	throw new Error("Local shared mods require HOST=127.0.0.1 and no proxy");
+}
 const MAX_AGE_MS = 90_000;
 const MAX_BODY_BYTES = 16 * 1024;
 const GAME_ID = "hood";
@@ -80,7 +84,7 @@ function publicRows() {
 const serveSharedMods = sharedModsHandler(process.env.SHARED_MODS_ROOT, send, (id) => {
 	const row = servers.get(id);
 	return row?.shared_mods === true && Date.now() - row.last_seen <= MAX_AGE_MS;
-});
+}, LOCAL_SHARED_MODS_DIR);
 
 const server = http.createServer(async (req, res) => {
 	const url = new URL(req.url || "/", "http://directory.local");

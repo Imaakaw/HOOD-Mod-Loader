@@ -12,7 +12,22 @@ El dedicado lee los mods de `mods/` junto a `hood_server.cfg`, en la carpeta ind
 
 Mueve o copia los mods que quieras usar al dedicado y reinícialo. El loader sigue aplicando Mod Guard. Los mods clásicos que necesitan copiar archivos junto al ejecutable no se cargan en el dedicado. Los mods normales de HOOD Mod Loader, los ZIP y los PCK pueden cargarse con el mecanismo existente; solo los ZIP en `shared/` se ofrecen para descarga. La carpeta de mods, el estado de activación y las cachés del loader quedan separados. Esto no aísla el proceso ni las partidas nativas de HOOD.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:84ed228713297a5e8b0628d3c11b107299e8ded1ec7fd2a5f32fadcf870bfad7 -->
+
+## Demostración en una computadora
+
+1. Instala Node.js 18 o posterior, el ModLoader y una copia autorizada de HOOD. Configura la ruta del juego en `hood_game_path.txt`, junto a `HOOD_Server_Local.bat`.
+2. Ejecuta `HOOD_Server_Local.bat`. Si crea `hood_server.cfg`, revísalo y vuelve a ejecutar el lanzador. Mantén abierta la ventana del lanzador.
+3. Pon los ZIP que quieras compartir en la carpeta indicada por el lanzador: normalmente `mods/shared/` junto a `hood_server.cfg`; si el servidor y `HOOD.exe` están en la misma carpeta, usa `server_mods/shared/`. Reinicia el dedicado para que cargue los cambios.
+4. En HOOD abre **SERVERS**, selecciona **Directory URL**, escribe `http://127.0.0.1:8790` y pulsa **REFRESH**. Entra al servidor que aparece y acepta la descarga. El directorio usa un token temporal y lee directamente la carpeta compartida; no hace falta duplicar los ZIP en otra máquina.
+
+Esta dirección solo funciona para un cliente en la misma computadora. La prueba con el juego real y Windows está pendiente. El archivo descargado sigue en caché: no se instala ni se ejecuta automáticamente. El juego y Steam deben poder ejecutarse en la máquina. El puerto 8790 debe estar libre. Para detener el servidor y guardar el mundo, pulsa **Apagar** en el panel o usa Ctrl+C en el lanzador. Usa un entorno de prueba y una partida de prueba: los guardados nativos aún no están aislados.
+
 ## Descarga desde el listado
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 1. Consigue el `[server].id` de `hood_server.cfg`. Si todavía no existe, arranca el servidor una vez para que lo genere.
 2. En la máquina que ejecuta el **directorio web**, prepara una carpeta pública por ID con la estructura `<raíz>/<id>/mods/shared/`. Copia allí solo los ZIP de la subcarpeta compartida del servidor que quieras publicar. La ruta de publicación siempre acaba en `mods/shared/`, aunque el juego tenga los archivos bajo `server_mods/shared/`. No publiques la configuración ni los mods privados.

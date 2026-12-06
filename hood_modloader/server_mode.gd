@@ -18,6 +18,7 @@ var _server_id := ""
 var _server_name := ""
 var _directory_url := ""
 var _directory_token := ""
+var _local_shared_mods := false
 var _port: int = Net.DEFAULT_PORT
 var _max_players: int = Net.MAX_PLAYERS
 var _autosave_minutes := 1
@@ -125,6 +126,13 @@ func _load_settings() -> bool:
 	_autosave_minutes = clampi(int(_config.get_value("server", "autosave_minutes", 1)), 1, 60)
 	_directory_url = String(_config.get_value("directory", "url", "")).strip_edges().trim_suffix("/")
 	_directory_token = String(_config.get_value("directory", "token", "")).strip_edges()
+	_local_shared_mods = false
+	var local_url := OS.get_environment("HOOD_LOCAL_DIRECTORY_URL").strip_edges()
+	var local_token := OS.get_environment("HOOD_LOCAL_DIRECTORY_TOKEN").strip_edges()
+	if local_url != "" and local_token != "" and _is_local_http(local_url):
+		_directory_url = local_url.trim_suffix("/")
+		_directory_token = local_token
+		_local_shared_mods = true
 	_server_id = String(_config.get_value("server", "id", "")).strip_edges()
 	if _server_id == "" or _server_id.begins_with("replace-"):
 		_server_id = Crypto.new().generate_random_bytes(16).hex_encode()
@@ -303,7 +311,7 @@ func _send_heartbeat() -> void:
 		"game_version": String(ProjectSettings.get_setting("application/config/version", "")),
 		"loader_version": String(HoodModLoader.VERSION),
 		"fingerprint": String(HoodModLoader.get_fingerprint()),
-		"shared_mods": _config.get_value("directory", "shared_mods", false) == true,
+		"shared_mods": _local_shared_mods or _config.get_value("directory", "shared_mods", false) == true,
 	}
 	var headers := PackedStringArray([
 		"Content-Type: application/json",
