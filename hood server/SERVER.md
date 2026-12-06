@@ -1,0 +1,75 @@
+# HOOD dedicated servers / Servidores dedicados de HOOD
+
+## Español
+
+El loader incluye un arranque headless ENet para Windows y un navegador SERVERS que consulta un directorio público autohospedado. El directorio solo anuncia los servidores; los jugadores se conectan directamente a cada VPS por UDP.
+
+### Preparar el directorio público
+
+1. Copia `server_directory` a una máquina pública con Node.js 18 o posterior.
+2. Genera una clave con `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`, define ese valor en `DIRECTORY_TOKEN` y ejecuta `npm start` desde esa carpeta.
+3. Publica el servicio detrás de un proxy HTTPS. Si el proxy termina TLS, configura `TRUST_PROXY=1` y asegúrate de que solo ese proxy pueda acceder al servicio local.
+4. Usa la URL HTTPS base del directorio en cada servidor HOOD y en el menú SERVERS de los jugadores. El servicio no retransmite el juego ni necesita abrir el puerto UDP de HOOD.
+
+### Preparar un servidor HOOD
+
+1. Instala el loader en una instalación de HOOD y conserva la misma carpeta `mods` y las mismas versiones que usarán los jugadores.
+2. Ejecuta `HOOD_Server.bat` una vez. Creará `hood_server.cfg` y terminará para que puedas editarlo.
+3. Configura `directory.url` con la URL HTTPS del directorio y `directory.token` con el mismo valor de `DIRECTORY_TOKEN`. Puedes cambiar el nombre, el MOTD y el puerto. Deja `save_slot=0` para reservar automáticamente un espacio vacío.
+4. Abre el UDP del puerto elegido en el firewall del VPS. Si el servidor está detrás de NAT, reenvía ese puerto al equipo de HOOD.
+5. Ejecuta `HOOD_Server.bat` otra vez. El servidor publica su IP cada 25 segundos; después de apagarse, la entrada vence en un máximo de 90 segundos.
+
+Si el instalador dejó `HOOD_Server.bat.new`, detén el servidor y reemplaza el launcher anterior con ese archivo para que **Apagar** también detenga el ciclo de reinicios.
+
+### Panel del servidor y administración
+
+- Ejecuta `HOOD_Server_Control.bat` para abrir la página de control. La primera vez se crea `hood_server_control.token`; pégalo en la página para habilitar **Prender** y **Apagar**.
+- El panel web escucha solo en `127.0.0.1:8788`. En una VPS, ábrelo dentro de Escritorio remoto o usa un túnel SSH. No publiques ese puerto por HTTP.
+- La clave del panel dentro del juego está en `[admin].password` de `hood_server.cfg`. Si está vacía, el servidor genera una aleatoria en su próximo arranque. Entra al juego y pulsa **F8**; solo quien tenga esa clave obtiene la lista, expulsión, anuncios, guardado y apagado.
+- El apagado guarda el mundo y detiene el ciclo del launcher. **Node.js 18 o posterior** debe estar instalado para usar la página web.
+- Si el servidor ya estaba abierto al instalar la actualización, reinícialo una vez para cargar el control nuevo y el panel F8.
+
+El primer arranque genera un ID estable en `hood_server.cfg` y reserva un espacio de guardado exclusivo para ese servidor. Si los cuatro espacios ya están ocupados, el servidor se detiene en vez de sobrescribir uno. El actor peer 1 del juego se aparca fuera del mapa, se quita del grupo que usan los NPC y se excluye de los guardados del jugador. Conserva `hood_server.cfg` y los datos de usuario de Godot del mismo usuario de Windows para que el mundo se reanude tras reiniciar. El autosave del servidor es cada minuto por defecto (`autosave_minutes`, de 1 a 60). El `.bat` crea `steam_appid.txt` si hace falta y reinicia el proceso si se cierra; pulsa Ctrl+C para detener el ciclo. Un error de configuración o de puerto termina el lanzador para no repetir el fallo. Si el lanzador creó `steam_appid.txt`, puedes borrarlo después de detener el ciclo. Si copias un archivo `hood_server.cfg` ya generado a otro VPS, cambia su `server.id` para que el directorio distinga ambos servidores.
+
+### Conectarse
+
+Abre **SERVERS**, escribe la URL base del directorio y pulsa **REFRESH**. El loader recuerda esa URL y vuelve a consultar la lista al abrir la ventana. Pulsa **JOIN** junto a un servidor para conectarte; también siguen disponibles las direcciones guardadas y la conexión directa por IP.
+
+Todos deben usar la misma versión de HOOD y los mismos mods. El lanzador incluido es para Windows; Linux requiere una versión/exportación de HOOD compatible con Linux y un lanzador equivalente.
+
+## English
+
+The loader includes a Windows headless ENet launcher and a SERVERS browser that reads a self-hosted public directory. The directory advertises servers; players connect directly to each VPS over UDP.
+
+### Set up the public directory
+
+1. Copy `server_directory` to a public machine with Node.js 18 or newer.
+2. Generate a token with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`, set it as `DIRECTORY_TOKEN`, and run `npm start` from that folder.
+3. Publish the service behind an HTTPS reverse proxy. When TLS terminates at the proxy, set `TRUST_PROXY=1` and allow only that proxy to reach the local service.
+4. Use the directory's HTTPS base URL in each HOOD server and in each player's SERVERS window. The directory does not relay game traffic or need HOOD's UDP port.
+
+### Set up a HOOD server
+
+1. Install the loader into a HOOD installation. Keep the same `mods` folder and mod versions that players will use.
+2. Run `HOOD_Server.bat` once. It creates `hood_server.cfg` and exits so you can edit it.
+3. Set `directory.url` to the directory's HTTPS URL and `directory.token` to the same value as `DIRECTORY_TOKEN`. Set the name, MOTD, and port as needed. Leave `save_slot=0` to reserve an empty save slot automatically.
+4. Allow inbound UDP on the configured port in the VPS firewall. Forward that port to the HOOD machine if it is behind NAT.
+5. Run `HOOD_Server.bat` again. The server advertises its IP every 25 seconds; after shutdown, the entry expires within 90 seconds.
+
+If the installer created `HOOD_Server.bat.new`, stop the server and replace the old launcher with that file so **Stop** also ends the restart loop.
+
+### Server control and in-game administration
+
+- Run `HOOD_Server_Control.bat` to open the control page. On first launch it creates `hood_server_control.token`; paste that token into the page to enable **Start** and **Stop**.
+- The web panel listens only on `127.0.0.1:8788`. On a VPS, open it in Remote Desktop or use an SSH tunnel. Do not expose that port over plain HTTP.
+- The in-game admin key is `[admin].password` in `hood_server.cfg`. If it is empty, the server generates a random key on its next start. Join the game and press **F8**; only a player with that key can see the player list, kick, announce, save, or stop the server.
+- Shutdown saves the world and stops the launcher restart loop. **Node.js 18 or newer** is required for the web page.
+- If the server was already running during the update, restart it once to load the new control and F8 panel.
+
+The first run writes a stable server ID to `hood_server.cfg` and reserves a dedicated save slot. If all four slots are occupied, startup stops rather than overwriting one. HOOD's peer 1 actor is parked off-map, removed from the group used by NPCs, and excluded from player saves. Keep `hood_server.cfg` and Godot user data under the same Windows account to resume the world after restarts. The server autosaves every minute by default (`autosave_minutes`, from 1 to 60). The batch launcher creates `steam_appid.txt` if needed and restarts the process after it exits; press Ctrl+C to stop the loop. A configuration or port error exits the launcher instead of repeating. If the launcher created `steam_appid.txt`, you can remove it after stopping the loop. If you copy an already generated `hood_server.cfg` to another VPS, change `server.id` so the directory treats them as separate servers.
+
+### Join
+
+Open **SERVERS**, enter the directory's base URL, and press **REFRESH**. The loader remembers the URL and refreshes the list when the window opens. Press **JOIN** next to a server, or use the saved and direct-IP entries.
+
+Everyone needs the same HOOD version and mods. The included launcher targets Windows; Linux hosting requires a compatible Linux HOOD build/export and launcher.

@@ -7,8 +7,8 @@ test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
 cp "$root_dir"/tests/server_framework/*.gd "$root_dir"/tests/server_framework/project.godot "$test_dir/"
 mkdir -p "$test_dir/hood_modloader"
-cp "$root_dir/server_mode.gd" "$root_dir/server_framework.gd" "$root_dir/net_sync.gd" "$test_dir/hood_modloader/"
-cp "$root_dir/hood_server.example.cfg" "$test_dir/"
+cp "$root_dir/hood_modloader/server_mode.gd" "$root_dir/hood_modloader/server_framework.gd" "$root_dir/hood_modloader/net_sync.gd" "$test_dir/hood_modloader/"
+cp "$root_dir/hood server/hood_server.example.cfg" "$test_dir/"
 "$godot_bin" --headless --path "$test_dir" --editor --quit > "$test_dir/import.log" 2>&1 || { cat "$test_dir/import.log"; exit 1; }
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/import.log"; then exit 1; fi
 "$godot_bin" --headless --path "$test_dir" --script res://test.gd --quit-after 600 > "$test_dir/test.log" 2>&1 || { cat "$test_dir/test.log"; exit 1; }

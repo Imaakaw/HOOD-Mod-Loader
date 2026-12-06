@@ -24,8 +24,14 @@ func _mod_init(hood, _mod):
 
 ## Starting a private test server
 
-Copy `hood_server.example.cfg` to `hood_server.cfg` next to the game executable, or into the directory selected by `--hood-server-dir`. Adjust the server name, UDP port and capacity. The loader generates and saves a server ID and admin password if they are empty; keep the resulting configuration private. The optional directory URL and token are only needed for listing. Start the game with Godot's `--headless` option and the user argument `--hood-server`; use `--hood-server-dir=<path>` when the configuration is elsewhere.
+<!-- coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated-section:v1:74546460caf95a37e5138ecc32d87638e492864c1fa57ed8dd50bda4c4f33554 -->
+
+Copy `hood server/hood_server.example.cfg` to `hood_server.cfg` next to the game executable, or into the directory selected by `--hood-server-dir`. Adjust the server name, UDP port and capacity. The loader generates and saves a server ID and admin password if they are empty; keep the resulting configuration private. The optional directory URL and token are only needed for listing. Start the game with Godot's `--headless` option and the user argument `--hood-server`; use `--hood-server-dir=<path>` when the configuration is elsewhere. The `hood server` directory also contains the Windows launcher and directory service.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:786b3d315ae5971fd0fc38de423083f902c835a29f389367700b027521264966 -->
