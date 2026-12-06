@@ -27,6 +27,16 @@ digest = hashlib.sha256(archive_bytes).hexdigest()
 other = published / "local-config.txt"
 other.write_text("outside ZIP allowlist")
 (published / "symlink.zip").symlink_to(other)
+for server_id, filename in [("oversized", "large.zip"), ("bad-name", "mod (1).zip"), ("bad-zip", "broken.zip")]:
+    folder = share_root / server_id / "mods/shared"
+    folder.mkdir(parents=True)
+    if server_id == "oversized":
+        with (folder / filename).open("wb") as file:
+            file.truncate(16 * 1024 * 1024 + 1)
+    elif server_id == "bad-name":
+        (folder / filename).write_bytes(archive_bytes)
+    else:
+        (folder / filename).write_bytes(b"not a ZIP")
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
@@ -89,6 +99,16 @@ def expect_status(path, status):
         raise AssertionError(f"Expected HTTP {status} at {path}")
 
 
+def expect_code(path, expected):
+    try:
+        get(path)
+    except HTTPError as error:
+        assert error.code == 503
+        assert json.load(error)["code"] == expected
+    else:
+        raise AssertionError(f"Expected a ZIP validation error at {path}")
+
+
 env = {
     **os.environ, "HOST": "127.0.0.1", "PORT": str(port),
     "SHARED_MODS_ROOT": str(share_root), "DIRECTORY_TOKEN": "directory-test-only", "TRUST_PROXY": "0",
@@ -107,9 +127,16 @@ with subprocess.Popen(["node", str(directory)], env=env) as server:
             raise RuntimeError("Directory did not become ready")
         heartbeat("published", True, game_id="hood")
         heartbeat("legacy", False)
+        for server_id in ["oversized", "bad-name", "bad-zip"]:
+            heartbeat(server_id, True, game_id="hood")
         heartbeat("foreign", False, status=400, game_id="another-game")
         rows = json.loads(get("/api/servers"))["servers"]
-        assert {row["id"]: row["game_id"] for row in rows} == {"published": "hood", "legacy": "hood"}
+        assert {row["id"]: row["game_id"] for row in rows} == {
+            "published": "hood", "legacy": "hood", "oversized": "hood", "bad-name": "hood", "bad-zip": "hood"
+        }
+        expect_code("/api/servers/oversized/mods", "ARCHIVE_TOO_LARGE")
+        expect_code("/api/servers/bad-name/mods", "INVALID_NAME")
+        expect_code("/api/servers/bad-zip/mods", "INVALID_ZIP")
         expect_status("/api/servers/legacy/mods", 404)
         expect_status("/api/servers/unlisted/mods", 404)
         manifest = json.loads(get("/api/servers/published/mods"))

@@ -24,9 +24,9 @@ func prepare(base: String, server_id: String) -> Dictionary:
 	# Do not allow the listing to supply or redirect to another URL.
 	var url := base.trim_suffix("/") + "/api/servers/" + server_id + "/mods"
 	var response := await _request_bytes(url, MAX_MANIFEST_BYTES)
-	if response.is_empty():
-		return _error("Could not read the server mod manifest")
-	var manifest = JSON.parse_string(response.get_string_from_utf8())
+	if not response["ok"]:
+		return _error(_manifest_error(response))
+	var manifest = JSON.parse_string((response["body"] as PackedByteArray).get_string_from_utf8())
 	if not manifest is Dictionary or manifest.get("schema_version") != 1:
 		return _error("Invalid server mod manifest")
 	var packages = manifest.get("packages")
@@ -54,8 +54,9 @@ func prepare(base: String, server_id: String) -> Dictionary:
 		var destination := folder.path_join(hash + ".zip")
 		if _matches(destination, sizes[hash], hash):
 			continue
-		var bytes := await _request_bytes(url + "/" + hash, sizes[hash])
-		if bytes.size() != sizes[hash]:
+		var download := await _request_bytes(url + "/" + hash, sizes[hash])
+		var bytes: PackedByteArray = download["body"]
+		if not download["ok"] or bytes.size() != sizes[hash]:
 			return _error("A server mod could not be downloaded at the expected size")
 		var hashing := HashingContext.new()
 		if hashing.start(HashingContext.HASH_SHA256) != OK or hashing.update(bytes) != OK or hashing.finish().hex_encode() != hash:
@@ -72,14 +73,37 @@ func prepare(base: String, server_id: String) -> Dictionary:
 	return {"ok": true, "count": sizes.size(), "folder": folder}
 
 
-func _request_bytes(url: String, limit: int) -> PackedByteArray:
+func _request_bytes(url: String, limit: int) -> Dictionary:
 	body_size_limit = limit
-	if request(url) != OK:
-		return PackedByteArray()
+	var error := request(url)
+	if error != OK:
+		return {"ok": false, "status": 0, "result": -1, "body": PackedByteArray()}
 	var response: Array = await request_completed
-	if response[0] != RESULT_SUCCESS or response[1] != 200:
-		return PackedByteArray()
-	return response[3]
+	return {"ok": response[0] == RESULT_SUCCESS and response[1] == 200,
+		"result": response[0], "status": response[1], "body": response[3]}
+
+
+static func _manifest_error(response: Dictionary) -> String:
+	if int(response["result"]) != RESULT_SUCCESS:
+		return "Could not reach the server mod directory. Check that it is running."
+	if int(response["status"]) == 404:
+		return "Server mod list is no longer available. Refresh the server list."
+	if int(response["status"]) == 503:
+		var details = JSON.parse_string((response["body"] as PackedByteArray).get_string_from_utf8())
+		var code = details.get("code", "") if details is Dictionary else ""
+		match code:
+			"INVALID_NAME":
+				return "A ZIP has an invalid name. Use letters, numbers, dots, underscores or hyphens."
+			"INVALID_ZIP":
+				return "A server ZIP is empty or invalid. Check the server console."
+			"ARCHIVE_TOO_LARGE":
+				return "A server ZIP exceeds the 16 MiB limit. Check the server console."
+			"TOO_MANY_ARCHIVES":
+				return "The server has more than 16 shared ZIP files."
+			"TOTAL_TOO_LARGE":
+				return "The shared ZIP files exceed the 64 MiB total limit."
+		return "Server mods are unavailable. Check the server console and shared folder."
+	return "Could not read the server mod manifest."
 
 
 static func _matches(path: String, size: int, hash: String) -> bool:

@@ -46,7 +46,13 @@ Al pulsar **JOIN** en una entrada que ofrece mods, el cliente pregunta si quiere
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Se admiten hasta 16 ZIP, de hasta 16 MiB cada uno y 64 MiB en total. Usa nombres que empiecen por una letra o número y contengan solo letras ASCII, números, puntos, guiones o guiones bajos. El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://hood_mods/server_downloads/`. Si un archivo no coincide o el directorio falla, no se intenta la conexión desde esa entrada. Las conexiones directas por IP no conocen el manifiesto.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4568fd6708fb9ef803e331424b6791b7f66231f155cee52565100c7b09901aed -->
+
+Se admiten hasta 16 ZIP, de hasta 16 MiB cada uno y 64 MiB en total. Los nombres deben empezar por una letra o número y contener solo letras ASCII, números, puntos, guiones o guiones bajos. Si un ZIP tiene un nombre inválido, está vacío o supera los límites, el directorio rechaza la lista y muestra el motivo en la consola; renómbralo o retíralo antes de conectar.
+
+<!-- /coderabbit-ai-generated:v1 --> El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://hood_mods/server_downloads/`. Si un archivo no coincide o el directorio falla, no se intenta la conexión desde esa entrada. Las conexiones directas por IP no conocen el manifiesto.
 
 Los ZIP se guardan sin extraerlos, instalarlos ni ejecutar sus scripts. Si el servidor exige esos mods para jugar, aún se deben instalar en un perfil de prueba de confianza según la configuración del servidor. La activación automática del código necesita un entorno de juego aislado; este cambio no lo implementa.
 

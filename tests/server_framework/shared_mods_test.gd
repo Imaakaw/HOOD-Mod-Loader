@@ -84,6 +84,14 @@ func run() -> void:
 	assert(again["ok"] and again["folder"] == downloaded["folder"])
 	assert(not (await downloader.prepare(base, "legacy"))["ok"])
 	assert(not (await downloader.prepare(base, "../published"))["ok"])
+	var unavailable := await downloader.prepare(base, "legacy")
+	assert(String(unavailable["error"]).contains("Refresh"))
+	var too_large := await downloader.prepare(base, "oversized")
+	assert(not too_large["ok"] and String(too_large["error"]).contains("16 MiB"))
+	var bad_name := await downloader.prepare(base, "bad-name")
+	assert(not bad_name["ok"] and String(bad_name["error"]).contains("invalid name"))
+	var invalid_zip := await downloader.prepare(base, "bad-zip")
+	assert(not invalid_zip["ok"] and String(invalid_zip["error"]).contains("invalid"))
 
 	# The fixture deliberately advertises one checksum and returns different bytes.
 	var bad_base := OS.get_environment("HOOD_TEST_BAD_DIRECTORY")
