@@ -10,6 +10,7 @@ extends Node
 ##   hood.weapons   guns with their own model + animations (first and third person)
 ##   hood.assets    load .fbx / .glb / .png from your mod folder at runtime
 ##   hood.net       multiplayer: messages between players' mods, values the host shares
+##   hood.server    dedicated session and ready-player events (server only)
 ##   hood.ui        edit any game interface (menu, HUD, windows), native menu buttons and windows
 ##
 ## Plus: hood.autoload("GameState"), hood.player(), hood.log_info(), hood.extend_script(), and the
@@ -31,6 +32,7 @@ var ui
 var assets
 var weapons
 var net
+var server  # available after server_mode is attached, before mods are initialized
 var _keep: Array = []
 
 
