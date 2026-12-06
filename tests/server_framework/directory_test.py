@@ -19,6 +19,7 @@ directory = Path(repo) / "hood server/server_directory/server.js"
 share_root = project / "shared"
 published = share_root / "published/mods/shared"
 published.mkdir(parents=True)
+(share_root / "empty/mods/shared").mkdir(parents=True)
 zip_path = published / "test-mod.zip"
 with ZipFile(zip_path, "w") as archive:
     archive.writestr("mod.json", '{"id":"download-smoke-test"}')
@@ -125,15 +126,21 @@ with subprocess.Popen(["node", str(directory)], env=env) as server:
                 time.sleep(0.03)
         else:
             raise RuntimeError("Directory did not become ready")
-        heartbeat("published", True, game_id="hood")
+        requirements = {"protocol": 1, "mods": {
+            "download-smoke-test": {"version": "1", "hash": "1234567890abcdef", "mp": "required"}
+        }}
+        heartbeat("published", True, game_id="hood", mod_requirements=requirements)
+        heartbeat("empty", True, game_id="hood", mod_requirements=requirements)
         heartbeat("legacy", False)
         for server_id in ["oversized", "bad-name", "bad-zip"]:
             heartbeat(server_id, True, game_id="hood")
         heartbeat("foreign", False, status=400, game_id="another-game")
         rows = json.loads(get("/api/servers"))["servers"]
         assert {row["id"]: row["game_id"] for row in rows} == {
-            "published": "hood", "legacy": "hood", "oversized": "hood", "bad-name": "hood", "bad-zip": "hood"
+            "published": "hood", "empty": "hood", "legacy": "hood", "oversized": "hood", "bad-name": "hood", "bad-zip": "hood"
         }
+        assert next(row for row in rows if row["id"] == "published")["mod_requirements"] == requirements
+        assert "mod_requirements" not in next(row for row in rows if row["id"] == "legacy")
         expect_code("/api/servers/oversized/mods", "ARCHIVE_TOO_LARGE")
         expect_code("/api/servers/bad-name/mods", "INVALID_NAME")
         expect_code("/api/servers/bad-zip/mods", "INVALID_ZIP")

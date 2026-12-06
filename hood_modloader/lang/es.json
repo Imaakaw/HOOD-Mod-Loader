@@ -1,6 +1,9 @@
 {
   "Download server mods?": "¿Descargar los mods del servidor?",
   "Download the shared mods for this server and connect? Files are saved without installing them.": "¿Quieres descargar los mods compartidos de este servidor y conectarte? Los archivos se guardan sin instalarse.",
+  "Download the server mods? Downloaded files are not installed yet.": "¿Descargar los mods del servidor? Los archivos aún no se instalan automáticamente.",
+  "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet.": "Los mods se descargaron, pero no se pueden comprobar sus versiones activas. La instalación automática aún no está disponible.",
+  "Mods were downloaded but are not active or do not match. Automatic installation is not available yet.": "Los mods se descargaron, pero no están activos o no coinciden. La instalación automática aún no está disponible.",
   "Download": "Descargar",
   "Cancel": "Cancelar",
   "Downloading shared server mods…": "Descargando los mods compartidos del servidor…",

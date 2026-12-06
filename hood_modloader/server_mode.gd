@@ -319,6 +319,11 @@ func _send_heartbeat() -> void:
 		"fingerprint": String(HoodModLoader.get_fingerprint()),
 		"shared_mods": _local_shared_mods or _config.get_value("directory", "shared_mods", false) == true,
 	}
+	if loader.net != null:
+		var info: Dictionary = loader.net.my_info()
+		var requirements := {"protocol": 1, "mods": info["mods"]}
+		if info["mods"].size() <= 64 and JSON.stringify(requirements).to_utf8_buffer().size() <= 12000:
+			body["mod_requirements"] = requirements
 	var headers := PackedStringArray([
 		"Content-Type: application/json",
 		"Authorization: Bearer " + _directory_token,

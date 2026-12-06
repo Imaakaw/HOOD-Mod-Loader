@@ -32,6 +32,23 @@ function clean(value, maxLength) {
 	return String(value || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, maxLength);
 }
 
+// Advertised metadata is advisory; do not sanitize by truncating an identity or hash.
+function modRequirements(value) {
+	if (!value || value.protocol !== 1 || !value.mods || typeof value.mods !== "object" || Array.isArray(value.mods)) return null;
+	const entries = Object.entries(value.mods);
+	if (entries.length > 64) return null;
+	const mods = Object.create(null);
+	for (const [id, row] of entries) {
+		if (!id || id.length > 64 || /[\u0000-\u001f\u007f]/.test(id) ||
+			!row || typeof row !== "object" || Array.isArray(row) ||
+			typeof row.version !== "string" || row.version.length > 32 ||
+			typeof row.hash !== "string" || (row.hash !== "" && !/^[a-f0-9]{16}$/.test(row.hash)) ||
+			typeof row.mp !== "string" || row.mp.length > 16 || /[\u0000-\u001f\u007f]/.test(row.mp)) return null;
+		mods[id] = { version: row.version, hash: row.hash, mp: row.mp };
+	}
+	return { protocol: 1, mods };
+}
+
 function clientAddress(req) {
 	let address = req.socket.remoteAddress || "";
 	if (TRUST_PROXY && typeof req.headers["x-forwarded-for"] === "string") {
@@ -119,6 +136,7 @@ const server = http.createServer(async (req, res) => {
 		return send(res, 400, { error: "invalid server id, port, or player limit" });
 	}
 	const players = Math.max(0, Math.min(maxPlayers, Number(body.players) || 0));
+	const requirements = modRequirements(body.mod_requirements);
 	const row = {
 		id,
 		game_id: GAME_ID,
@@ -132,6 +150,7 @@ const server = http.createServer(async (req, res) => {
 		loader_version: clean(body.loader_version, 32),
 		fingerprint: clean(body.fingerprint, 64),
 		...(body.shared_mods === true ? { shared_mods: true } : {}),
+		...(requirements ? { mod_requirements: requirements } : {}),
 	};
 	if (!row.address) return send(res, 400, { error: "could not determine server address" });
 	servers.set(id, { ...row, last_seen: Date.now() });

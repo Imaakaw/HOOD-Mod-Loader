@@ -3,6 +3,7 @@ extends RefCounted
 
 const ServerDownloads := preload("res://hood_modloader/server_downloads.gd")
 const ServerDirectory := preload("res://hood_modloader/server_directory.gd")
+const NetSync := preload("res://hood_modloader/net_sync.gd")
 const FILE := "user://hood_mods/servers.json"
 const DIRECTORY_FILE := "user://hood_mods/server_directory_url.txt"
 const WINDOW := &"hood_servers"
@@ -228,7 +229,8 @@ func _fill_server_list() -> void:
 		var player_text := "%d/%d" % [public_players, public_max]
 		_add_server_card(public_title, public_subtitle, public_tags, player_text, public_motd,
 			_join_public.bind(public_address, public_port, String(public_row.get("id", "")),
-				public_row.get("shared_mods", false) == true, _listed_directory_base))
+				public_row.get("shared_mods", false) == true, _listed_directory_base,
+				public_row.get("mod_requirements")))
 		public_count += 1
 	if public_count == 0:
 		var public_empty := "No public servers found."
@@ -513,7 +515,7 @@ func _join_search_query(value: String) -> void:
 			port = typed_port
 	_join(address, port)
 
-func _join_public(address: String, port: int, id: String, has_downloads: bool, base: String) -> void:
+func _join_public(address: String, port: int, id: String, has_downloads: bool, base: String, requirements = null) -> void:
 	if _join_pending:
 		return
 	if not has_downloads:
@@ -523,7 +525,7 @@ func _join_public(address: String, port: int, id: String, has_downloads: bool, b
 	var dialog := ConfirmationDialog.new()
 	dialog.name = "HoodServerModDownload"
 	dialog.title = _t("Download server mods?")
-	dialog.dialog_text = _t("Download the shared mods for this server and connect? Files are saved without installing them.")
+	dialog.dialog_text = _t("Download the server mods? Downloaded files are not installed yet.")
 	dialog.ok_button_text = _t("Download")
 	dialog.cancel_button_text = _t("Cancel")
 	loader.add_child(dialog)
@@ -532,11 +534,11 @@ func _join_public(address: String, port: int, id: String, has_downloads: bool, b
 		dialog.queue_free(), CONNECT_ONE_SHOT)
 	dialog.confirmed.connect(func() -> void:
 		dialog.queue_free()
-		_download_and_join(address, port, id, base), CONNECT_ONE_SHOT)
+		_download_and_join(address, port, id, base, requirements), CONNECT_ONE_SHOT)
 	dialog.popup_centered()
 
 
-func _download_and_join(address: String, port: int, id: String, base: String) -> void:
+func _download_and_join(address: String, port: int, id: String, base: String, requirements = null) -> void:
 	_say(_t("Downloading shared server mods…"), false)
 	var result: Dictionary = await _downloads.prepare(base, id)
 	_join_pending = false
@@ -545,7 +547,36 @@ func _download_and_join(address: String, port: int, id: String, base: String) ->
 		return
 	if int(result["count"]) > 0:
 		loader.log_info("Verified shared server archives: " + ProjectSettings.globalize_path(result["folder"]))
+	var problem := _requirements_problem(requirements, int(result["count"]))
+	if problem != "":
+		_say(_t(problem), true)
+		return
 	_join(address, port)
+
+
+func _requirements_problem(requirements: Variant, archive_count := 1) -> String:
+	if not requirements is Dictionary or requirements.get("protocol") != 1 or not requirements.get("mods") is Dictionary:
+		return "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet."
+	var remote: Dictionary = requirements["mods"]
+	if remote.size() > 64 or loader.net == null:
+		return "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet."
+	var required_count := 0
+	var hash_pattern := RegEx.create_from_string("^[a-f0-9]{16}$")
+	for id in remote:
+		var row = remote[id]
+		if not id is String or id.is_empty() or id.length() > 64 or not row is Dictionary \
+				or not row.get("version") is String or not row.get("hash") is String or not row.get("mp") is String:
+			return "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet."
+		if row["mp"] != "local":
+			required_count += 1
+			if hash_pattern.search(row["hash"]) == null:
+				return "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet."
+	if required_count == 0 and archive_count > 0:
+		return "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet."
+	var difference := NetSync.diff({"mods": remote}, loader.net.my_info())
+	if not NetSync.diff_is_empty(difference):
+		return "Mods were downloaded but are not active or do not match. Automatic installation is not available yet."
+	return ""
 
 
 func _join(address: String, port: int) -> void:

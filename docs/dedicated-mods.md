@@ -42,7 +42,15 @@ Para solicitar el guardado y apagado, pulsa **Apagar** en el panel; comprueba qu
 
 <!-- coderabbit-ai-generated-section:v1:639943d4b8b22b5bbd003a545bb1a3586d49dafa2f9f05c68b61a5aab18f53ab -->
 
-Al pulsar **JOIN** en una entrada que ofrece mods, el cliente pregunta si quieres descargarlos. Al elegir **Descargar**, obtiene el manifiesto, descarga y verifica los ZIP y después se conecta. **Cancelar** deja la conexión sin iniciar y no descarga nada.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a835fa7ff4dfc0070289f65dec688adbe0fbfabd1a3dedd807c880f3047f73d1 -->
+
+Al pulsar **JOIN** en una entrada que ofrece mods, el cliente pregunta si quieres descargarlos. Al elegir **Descargar**, obtiene el manifiesto, descarga y verifica los ZIP. Después compara los mods ya activos con los requisitos anunciados por el servidor: solo intenta conectar si coinciden. Los ZIP no se activan al descargarlos. **Cancelar** deja la conexión sin iniciar y no descarga nada.
+
+El directorio y el servidor deben anunciar `mod_requirements` para comprobar versiones y hashes de los mods activos. Si faltan esos datos, falta un hash o los mods no coinciden, el cliente informa de que la instalación automática sigue pendiente y no conecta desde esa entrada. Los directorios y servidores anteriores que ofrecen ZIP necesitan actualizarse. La información anunciada es orientativa y puede quedar desactualizada; no autentica el servidor ni sustituye la comprobación de seguridad. Las conexiones directas y las entradas sin descarga conservan su flujo.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -18,8 +18,14 @@ class TestHood:
 	var ui := TestUI.new()
 
 
+class TestNet:
+	var mods := {}
+	func my_info() -> Dictionary: return {"mods": mods}
+
+
 class TestLoader extends Node:
 	var hood := TestHood.new()
+	var net := TestNet.new()
 	var messages: Array[String] = []
 	func log_info(message: String) -> void: messages.append(message)
 	func tr_text(message: String) -> String: return message
@@ -99,8 +105,13 @@ func run() -> void:
 	var bad := await downloader.prepare(bad_base, "published")
 	assert(not bad["ok"] and String(bad["error"]).contains("SHA-256"), str(bad))
 	var loader := TestLoader.new()
+	var requirements := {"protocol": 1, "mods": {
+		"download-smoke-test": {"version": "1", "hash": "1234567890abcdef", "mp": "required"},
+	}}
 	root.add_child(loader)
 	var browser = load("res://hood_modloader/server_browser.gd").new(loader)
+	browser._status = Label.new()
+	loader.add_child(browser._status)
 	var net := root.get_node("Net")
 	var mode = load("res://hood_modloader/server_mode.gd").new(loader)
 	loader.add_child(mode)
@@ -152,6 +163,13 @@ func run() -> void:
 	assert(not FileAccess.file_exists(browser.DIRECTORY_FILE))
 	var advertised: Array = browser._public_servers.filter(func(row): return row.id == "game-session")
 	assert(advertised.size() == 1 and advertised[0].game_id == "hood" and advertised[0].shared_mods == true)
+	assert(advertised[0].mod_requirements.protocol == 1 and advertised[0].mod_requirements.mods.is_empty(), str(advertised[0]))
+	var published_rows: Array = browser._public_servers.filter(func(row): return row.id == "published")
+	assert(published_rows.size() == 1)
+	var published_requirements = published_rows[0].mod_requirements
+	assert(published_requirements.protocol == 1)
+	assert(published_requirements.mods["download-smoke-test"].hash == "1234567890abcdef")
+	assert(published_requirements.mods["download-smoke-test"].version == "1")
 	browser._directory_edit.text = bad_base
 	browser._refresh_directory()
 	assert(browser._http_busy)
@@ -172,16 +190,39 @@ func run() -> void:
 	assert(not browser._join_pending)
 	assert(net.joins.is_empty() and not FileAccess.file_exists(cached))
 
+	browser._join_public("127.0.0.1", 27015, "empty", true, base, requirements)
+	dialog = loader.get_node("HoodServerModDownload") as ConfirmationDialog
+	dialog.get_ok_button().pressed.emit()
+	await _wait_for_join_attempt(browser)
+	assert(net.joins.is_empty() and browser._status.text.contains("not active"))
+
 	browser._join_public("127.0.0.1", 27015, "published", true, bad_base)
 	dialog = loader.get_node("HoodServerModDownload") as ConfirmationDialog
 	dialog.get_ok_button().pressed.emit()
 	await _wait_for_join_attempt(browser)
 	assert(net.joins.is_empty())
+	browser._join_public("127.0.0.1", 27015, "published", true, base, requirements)
+	dialog = loader.get_node("HoodServerModDownload") as ConfirmationDialog
+	dialog.get_ok_button().pressed.emit()
+	await _wait_for_join_attempt(browser)
+	assert(net.joins.is_empty() and FileAccess.get_sha256(cached) == sha)
+	assert(browser._status.text.contains("not active"))
+	loader.net.mods = requirements["mods"].duplicate(true)
+	loader.net.mods["client-cosmetic"] = {"version": "1", "hash": "", "mp": "local"}
+	browser._join_public("127.0.0.1", 27015, "published", true, base, requirements)
+	dialog = loader.get_node("HoodServerModDownload") as ConfirmationDialog
+	dialog.get_ok_button().pressed.emit()
+	await _wait_for_join_attempt(browser)
+	assert(net.joins.size() == 1)
+	loader.net.mods["download-smoke-test"]["hash"] = "abcdef1234567890"
+	assert(browser._requirements_problem(requirements).contains("do not match"))
+	var no_hash := {"protocol": 1, "mods": {"missing-hash": {"version": "1", "hash": "", "mp": "required"}}}
+	assert(browser._requirements_problem(no_hash).contains("cannot be checked"))
 	browser._join_public("127.0.0.1", 27015, "published", true, base)
 	dialog = loader.get_node("HoodServerModDownload") as ConfirmationDialog
 	dialog.get_ok_button().pressed.emit()
 	await _wait_for_join_attempt(browser)
-	assert(net.joins.size() == 1 and FileAccess.get_sha256(cached) == sha)
+	assert(net.joins.size() == 1 and browser._status.text.contains("cannot be checked"))
 	browser._join_public("127.0.0.1", 27016, "legacy", false, "")
 	assert(net.joins.size() == 2)
 	browser = null
