@@ -20,7 +20,8 @@ class TestHood:
 
 class TestLoader extends Node:
 	var hood := TestHood.new()
-	func log_info(_message: String) -> void: pass
+	var messages: Array[String] = []
+	func log_info(message: String) -> void: messages.append(message)
 	func tr_text(message: String) -> String: return message
 
 
@@ -123,11 +124,17 @@ func run() -> void:
 	net.server = true
 	mode._send_heartbeat()
 	assert(not mode._request_busy)
+	assert(mode._heartbeat.use_threads)
+	mode._heartbeat.timeout = 0.5
 	net.session_started.emit()
 	assert(mode._request_busy and not mode._timer.is_stopped())
-	await mode._heartbeat.request_completed
+	# Simulate world loading blocking the main thread beyond the request timeout.
+	OS.delay_msec(1500)
+	var heartbeat_response = await mode._heartbeat.request_completed
+	assert(heartbeat_response[0] == HTTPRequest.RESULT_SUCCESS and heartbeat_response[1] == 200)
+	assert(loader.messages.has("server directory: heartbeat accepted"))
 	net.session_ended.emit("closed")
-	assert(mode._timer.is_stopped())
+	assert(mode._timer.is_stopped() and not mode._directory_published)
 	mode._send_heartbeat()
 	assert(not mode._request_busy)
 	net.server = false

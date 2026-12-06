@@ -27,6 +27,7 @@ var _remote_dedicated := false
 var _remote_host_scan_deadline := 0
 var _remote_host_scan_accum := 0.0
 var _request_busy := false
+var _directory_published := false
 var _last_error := ""
 var _heartbeat: HTTPRequest
 var _timer: Timer
@@ -60,6 +61,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_heartbeat = HTTPRequest.new()
 	_heartbeat.timeout = 15.0
+	# The world can block the main thread while loading; keep network IO moving.
+	_heartbeat.use_threads = true
 	add_child(_heartbeat)
 	_heartbeat.request_completed.connect(_on_heartbeat_completed)
 	_timer = Timer.new()
@@ -214,6 +217,9 @@ func _on_session_started() -> void:
 
 func _on_session_ended(_reason) -> void:
 	_timer.stop()
+	_heartbeat.cancel_request()
+	_request_busy = false
+	_directory_published = false
 	framework._session_ended()
 
 
@@ -327,6 +333,7 @@ func _send_heartbeat() -> void:
 func _on_heartbeat_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
 	_request_busy = false
 	if result != HTTPRequest.RESULT_SUCCESS or response_code < 200 or response_code >= 300:
+		_directory_published = false
 		var detail := ""
 		if result == HTTPRequest.RESULT_TIMEOUT:
 			detail = "; request timed out. Check that the configured directory is running and reachable"
@@ -335,6 +342,9 @@ func _on_heartbeat_completed(result: int, response_code: int, _headers: PackedSt
 		_log_directory_error("Directory heartbeat failed (HTTP %d, result %d)%s" % [response_code, result, detail])
 		return
 	_last_error = ""
+	if not _directory_published and _active and framework.is_running():
+		_directory_published = true
+		loader.log_info("server directory: heartbeat accepted")
 
 
 func _save_world() -> void:
