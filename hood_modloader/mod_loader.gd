@@ -88,6 +88,9 @@ var idle_throttle := true
 ## Cache key of the overlay pack (replacement and Godot Mod Loader mods' files), "" if none.
 var overlay_key := ""
 
+## A mod may register a factory for an optional splash; the loader provides none.
+var _splash_factory := Callable()
+
 var _late_done := false
 var _profile_mods := false
 var _update_report := {}
@@ -558,30 +561,35 @@ func world_ready(world: Node) -> void:
 		hood.world._on_world_ready(world)
 
 
-## The optional loader splash never delays the default path to the menu.
+## Register one optional mod-owned splash factory. It must return a new Node with a `finished` signal.
+func register_splash(factory: Callable) -> bool:
+	if dedicated_launch or not factory.is_valid() or _splash_factory.is_valid():
+		return false
+	_splash_factory = factory
+	return true
+
+
 func splash_wanted() -> bool:
 	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
-	return not dedicated_launch and _splash_requested(args, game_dir) \
-		and FileAccess.file_exists("res://hood_modloader/splash/splash.gd")
+	return not dedicated_launch and _splash_factory.is_valid() and not args.has("--no-splash") \
+		and not FileAccess.file_exists(game_dir.path_join("mods/NO_SPLASH"))
 
 
-static func _splash_requested(args: PackedStringArray, install_dir: String) -> bool:
-	return args.has("--hood-splash") and not args.has("--no-splash") \
-		and not FileAccess.file_exists(install_dir.path_join("mods/NO_SPLASH"))
-
-
-## Called by the patched BootIntro._finish: plays the splash, then `done` lets the intro hand over.
+## The factory's node emits `finished` once it is ready for the game intro to continue.
 func play_splash(intro: Node, done: Callable) -> void:
-	var script := load("res://hood_modloader/splash/splash.gd") as GDScript
-	if script == null or not script.can_instantiate() or intro.get_parent() == null:
-		log_error("splash could not start; skipped")
+	if not splash_wanted() or not is_instance_valid(intro) or intro.get_parent() == null:
 		done.call_deferred()
 		return
-	var splash: Node = script.new()
+	var splash = _splash_factory.call()
+	if not splash is Node or not is_instance_valid(splash) or splash.get_parent() != null or not splash.has_signal("finished"):
+		log_error("custom splash factory must return an unparented Node with a finished signal; skipped")
+		if splash is Node and is_instance_valid(splash) and splash.get_parent() == null:
+			splash.free()
+		done.call_deferred()
+		return
 	splash.name = "HoodModLoaderSplash"
 	splash.connect(&"finished", func() -> void: done.call(), CONNECT_ONE_SHOT)
 	intro.get_parent().add_child(splash)
-	log_info("splash playing")
 
 
 # ======================================================================== update notices

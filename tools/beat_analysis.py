@@ -1,4 +1,4 @@
-"""Finds the tempo and the kick/snare onsets of a song, to time the loader splash (splash/splash.json).
+"""Finds the tempo and the kick/snare onsets of a song, for audio analysis.
 
 Usage: pip install miniaudio numpy ; python beat_analysis.py song.mp3
 """

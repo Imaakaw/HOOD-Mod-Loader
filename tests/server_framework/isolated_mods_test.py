@@ -65,11 +65,7 @@ class IsolatedModsTest(unittest.TestCase):
             self.assertIsNone(tree.find("LogonCommand"))
             self.assertEqual({entry.name for entry in payload.iterdir()},
                              {"override.cfg", "hood_modloader", "mods", "Install-HoodMods.ps1", "Start-HoodSandbox.ps1"})
-            splash = payload / "hood_modloader" / "splash"
-            self.assertTrue((splash / "assets.gd").is_file())
-            self.assertTrue((splash / "splash.json").is_file())
-            self.assertFalse((splash / "jet_set.mp3").exists())
-            self.assertFalse((splash / "logo.png").exists())
+            self.assertFalse((payload / "hood_modloader" / "splash").exists())
             self.assertEqual([file.name for file in (payload / "mods").iterdir()], [self.archive.name])
             self.assertEqual((payload / "mods" / self.archive.name).read_bytes(), self.zip)
             self.assertEqual(self.sentinel.read_text(), "my save")

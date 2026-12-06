@@ -6,12 +6,22 @@
 
 <!-- coderabbit-ai-generated-section:v1:10b4891092240b3944cefbad82e13e07fb9129f157864ddccb6fbe5eb273d0e0 -->
 
-El arranque normal omite el splash del ModLoader. Para mostrarlo, añade `--hood-splash` a las opciones de lanzamiento de HOOD en Steam. `--no-splash` y `mods/NO_SPLASH` siguen teniendo prioridad. El splash opcional descarga el logo PNG y la canción MP3 desde las URL de `hood_modloader/splash/splash.json` y comprueba los hashes SHA-256 antes de utilizarlos o guardarlos en `user://hood_cache/splash/`. Esas copias se reutilizan, incluso sin conexión.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:fc07d9db3f480c50a3b9e0a467ab36dbdaa0cdc9264ec84f0088e0e0f0ba2754 -->
+
+El splash incluido en el ModLoader se ha retirado y `--hood-splash` ya no lo activa. El loader deja de descargar su logo y música. Se conserva el parche para que un mod pueda registrar una pantalla propia.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Si falta un archivo y no se puede descargar o no coincide con su hash, el splash se omite y el juego continúa. Durante la descarga, SPACE o ESC permite saltarlo. Cada solicitud tiene un límite de tiempo y de tamaño.
+<!-- /coderabbit-ai-generated:v1 -->
 
-Para cambiar un recurso, actualiza tanto su URL como su SHA-256 en `splash.json`; si cambia el contenido en la misma URL, actualiza también el hash. Los `splash.json` antiguos con los campos `logo` y `song` siguen usando sus archivos locales, si existen.
+<!-- coderabbit-ai-generated:v1 -->
 
-El paquete nuevo ya no incluye `splash/logo.png` ni `splash/jet_set.mp3`. Al actualizar una instalación copiando archivos manualmente, esos dos archivos antiguos pueden permanecer: para recuperar el espacio, ciérralo y elimínalos únicamente si no los usas en una configuración local personalizada. El logo y la música conservan las atribuciones indicadas en `hood_modloader/LICENSE`.
+<!-- coderabbit-ai-generated-section:v1:4ca40cf1a8638f291b91b245f8cf2f2db228af3d131ba0bb31da4fe67b65f856 -->
+
+En `_mod_init(hood, mod)`, registra una fábrica con `hood.loader.register_splash(func(): return MiSplash.new())`. Debe devolver un nodo nuevo, sin padre, que declare `signal finished` y emita esa señal cuando termine o el jugador lo salte. El nodo debe liberarse después de emitirla. Solo se acepta el primer registro válido; no se usa en servidores dedicados. `--no-splash` o `mods/NO_SPLASH` desactiva también los splash de mods. Si la fábrica no devuelve un nodo válido con la señal, el juego continúa sin pantalla.
+
+Al actualizar copiando archivos, las versiones anteriores pueden dejar `hood_modloader/splash/` junto a `HOOD.exe` y `hood_cache/splash/` en los datos del juego. Ya no se utilizan; puedes eliminarlas manualmente con HOOD cerrado si quieres recuperar espacio. No se borran automáticamente.
+
+<!-- /coderabbit-ai-generated:v1 -->

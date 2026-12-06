@@ -14,8 +14,6 @@ cp "$root_dir"/hood_modloader/{scene_inspector,preload_assets}.gd "$test_dir/hoo
 cp "$root_dir"/hood_modloader/api/{ui,mod_window}.gd "$test_dir/hood_modloader/api/"
 cp "$root_dir"/hood_modloader/server_directory.cfg "$test_dir/hood_modloader/"
 mkdir -p "$test_dir/hood_modloader/compat/gml" "$test_dir/hood_modloader/security"
-mkdir -p "$test_dir/hood_modloader/splash"
-cp "$root_dir"/hood_modloader/splash/{assets.gd,splash.gd,splash.json} "$test_dir/hood_modloader/splash/"
 cp "$root_dir"/hood_modloader/compat/{universal,overlay}.gd "$test_dir/hood_modloader/compat/"
 cp "$root_dir"/hood_modloader/compat/gml/{bridge,gml}.gd "$test_dir/hood_modloader/compat/gml/"
 cp "$root_dir/hood_modloader/security/mod_guard.gd" "$test_dir/hood_modloader/security/"
@@ -35,11 +33,11 @@ grep -q '^PASS: dependency ordering and failure propagation$' "$test_dir/depende
 mkdir -p "$test_dir/scenes/npc" "$test_dir/scenes/vehicles"
 printf '[gd_scene format=3]\n\n[node name="Fixture" type="Node3D"]\n' > "$test_dir/scenes/npc/a.tscn"
 cp "$test_dir/scenes/npc/a.tscn" "$test_dir/scenes/vehicles/b.tscn"
-XDG_DATA_HOME="$test_dir/startup-data" "$godot_bin" --headless --path "$test_dir" --script res://startup_test.gd --quit-after 1200 -- --no-mods --profile-mods > "$test_dir/startup.log" 2>&1 || { cat "$test_dir/startup.log"; exit 1; }
+XDG_DATA_HOME="$test_dir/startup-data" "$godot_bin" --headless --path "$test_dir" --script res://startup_test.gd --quit-after 1200 -- --no-mods --profile-mods --hood-splash > "$test_dir/startup.log" 2>&1 || { cat "$test_dir/startup.log"; exit 1; }
 cat "$test_dir/startup.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/startup.log"; then exit 1; fi
 grep -q '\[profile_fixture\] startup profile: late mod startup' "$test_dir/startup.log"
-grep -q '^PASS: splash opt-in, startup profiling and sequential resource warmup$' "$test_dir/startup.log"
+grep -q '^PASS: optional splash hook, startup profiling and sequential resource warmup$' "$test_dir/startup.log"
 
 "$godot_bin" --headless --path "$test_dir" --script res://guard_test.gd --quit-after 600 > "$test_dir/guard.log" 2>&1 || { cat "$test_dir/guard.log"; exit 1; }
 cat "$test_dir/guard.log"
@@ -61,18 +59,6 @@ grep -q '^PASS: missing unpacked directory and stale mod cleanup$' "$test_dir/un
 cat "$test_dir/inspector.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/inspector.log"; then exit 1; fi
 grep -q '^PASS: scene inspector search, selection, limits and cancellation$' "$test_dir/inspector.log"
-
-python3 "$root_dir/tests/server_framework/splash_assets_test.py" "$(command -v "$godot_bin")" "$test_dir"
-XDG_DATA_HOME="$test_dir/splash-lifecycle-data" "$godot_bin" --headless --path "$test_dir" --script res://splash_lifecycle_test.gd --quit-after 1800 > "$test_dir/splash-lifecycle.log" 2>&1 || { cat "$test_dir/splash-lifecycle.log"; exit 1; }
-cat "$test_dir/splash-lifecycle.log"
-if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/splash-lifecycle.log"; then exit 1; fi
-grep -q '^PASS: splash failure and skip resume the intro$' "$test_dir/splash-lifecycle.log"
-if [ "${HOOD_SPLASH_LIVE:-0}" = 1 ]; then
-	XDG_DATA_HOME="$test_dir/splash-live-data" "$godot_bin" --headless --path "$test_dir" --script res://splash_live_test.gd --quit-after 1800 > "$test_dir/splash-live.log" 2>&1 || { cat "$test_dir/splash-live.log"; exit 1; }
-	cat "$test_dir/splash-live.log"
-	if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/splash-live.log"; then exit 1; fi
-	grep -q '^PASS: real URL splash image and audio loaded; skip resumes intro$' "$test_dir/splash-live.log"
-fi
 
 "$godot_bin" --headless --path "$test_dir" --script res://network_test.gd --quit-after 1800 > "$test_dir/network.log" 2>&1 || { cat "$test_dir/network.log"; exit 1; }
 cat "$test_dir/network.log"

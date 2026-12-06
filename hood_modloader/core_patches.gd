@@ -64,8 +64,8 @@ static func list(dedicated := false) -> Array:
 		{"feature": "jobs", "script": JOBS_CATALOG, "desc": "TEMPLATES becomes a static var",
 			"find": "const TEMPLATES := {", "replace": "static var TEMPLATES := {"},
 
-		# ---- loader splash: after the game's "made by" intro, "HOOD MOD LOADER BY JuCyCaaT" (splash/splash.gd)
-		{"feature": "splash", "script": BOOT_INTRO, "desc": "loader splash plays before the intro hands over", "optional": true,
+		# ---- optional mod splash hook after the game's "made by" intro
+		{"feature": "splash", "script": BOOT_INTRO, "desc": "custom splash plays before the intro hands over", "optional": true,
 			"func": "_finish",
 			"prepend": "if not _done and not has_meta(&\"hood_splash\") and HoodModLoader.splash_wanted():\n"
 				+ "\tset_meta(&\"hood_splash\", true)\n"

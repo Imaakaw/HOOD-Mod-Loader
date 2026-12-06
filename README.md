@@ -13,7 +13,6 @@ HOOD Mod Loader lets you install mods for HOOD and lets anyone make them: new we
 It never edits `HOOD.exe` or `HOOD.pck`. Everything happens in memory when the game starts, and every mod is checked for malware tricks **before** any of its code runs.
 
 <p align="center">
-  <img src="docs/images/splash.png" alt="Loader splash screen" width="45%">
   <img src="docs/images/mod_guard.png" alt="In-game MODS window with Mod Guard" width="45%">
 </p>
 
@@ -50,8 +49,7 @@ Got a mod that comes with its own `override.cfg`? Don't copy that file: put the 
 | Launch option / file in `mods\` | What it does |
 |---|---|
 | `--no-mods` or `mods\DISABLE_MODS` | Start the game without any mod |
-| `--no-splash` or `mods\NO_SPLASH` | Keep the loader splash off even with `--hood-splash` |
-| `--hood-splash` | Show the optional splash |
+| `--no-splash` or `mods\NO_SPLASH` | Disable a splash registered by a mod |
 | `--profile-mods` | Log [mod startup times](docs/startup-performance.md) |
 | `--no-preload` | Disable background model warmup |
 | Log | `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log` |
@@ -218,10 +216,10 @@ Tested with two copies of HOOD on one PC (host + client via `127.0.0.1`): mod ch
 - **Co-op:** everyone should have the same mods. The loader checks it when players join (see [Multiplayer](#multiplayer)).
 - **Game updates:** HOOD is in Early Access. If an update changes something a mod relies on, that feature switches off and the log says what.
 - **"Verify integrity of game files" in Steam:** safe. The loader adds files and never changes the game's own.
-- **My antivirus complains:** the loader has no programs in it, only text scripts, a picture, a song and translations. Check the SHA-256 of your download against the release page.
+- **My antivirus complains:** the loader has no programs in it, only text scripts and translations. Check the SHA-256 of your download against the release page.
 - **HOOD is made by AOZ.** This is an unofficial fan project. Do not share the game's files or decompiled code.
 
-Credits: HOOD Mod Loader by **JuCyCaaT**. Splash music: "JET SET!" by XmegaLxl.
+Credits: HOOD Mod Loader by **JuCyCaaT**.
 
 ## Open source: project layout and contributing
 
@@ -230,24 +228,29 @@ override.cfg              the only line HOOD reads: starts the loader before the
 hood_modloader/
   mod_loader.gd           core: finds mods, Mod Guard, patches game scripts, translations, starts mods
   late.gd                 runs after the game's systems are up and starts the mods
-  core_patches.gd         the loader's own small patches to HOOD (phone, quests, dealer, splash...)
+  core_patches.gd         the loader's own small patches to HOOD (phone, quests, dealer, custom splash hook...)
   script_patcher.gd       applies text patches and mounts them as a script pack in memory
   gdc_source.gd           decompiler for HOOD's compiled scripts (to patch them by text)
   security/mod_guard.gd   Mod Guard: the checks run on every mod before it loads
   classic_mods.gd         runs mods made for override.cfg (places their files, starts their autoloads)
   api/                    the `hood` object mods receive (items, vehicles, phone, quests, ui...)
-  splash/                 splash screen, timing and remote asset URLs
   lang/                   the loader's translations
   guides/                 guides for mod developers, 12 languages
 mods/                     the two example mods (with lang/)
-tools/                    dev tools: Python decompiler, beat analysis for the splash
+tools/                    dev tools: Python decompiler and audio analysis
 ```
 
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:e52335492c6179506100e0075c327c4d999fdf99c169c1a7597f10ac92a2880b -->
 
-The splash downloads its logo and music from the configured URLs and caches verified copies. When unavailable, the splash is skipped. See [splash asset configuration](docs/splash-assets.md).
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:10537eae6af97922f30e7649805edf5035f69befdfad0f0e176d96085f67700a -->
+
+The built-in loader splash has been removed. Mods can register their own optional splash; see [the hook and cleanup guide](docs/splash-assets.md).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -261,7 +264,7 @@ Contributions are welcome:
 
 Never commit HOOD's files or decompiled code (`.gitignore` blocks `.pck`/`.gdc`/`decompiled/`).
 
-**License:** the code is [MIT](LICENSE). The logo and the splash song are not covered by it (see `LICENSE`). HOOD belongs to AOZ.
+**License:** the code is [MIT](LICENSE). The logo is not covered by it (see `LICENSE`). HOOD belongs to AOZ.
 
 ---
 
@@ -289,8 +292,7 @@ Sin instalador: solo se copian archivos.
 | Opción o archivo en `mods\` | Qué hace |
 |---|---|
 | `--no-mods` o `mods\DISABLE_MODS` | Arrancar sin ningún mod |
-| `--no-splash` o `mods\NO_SPLASH` | Omitir la pantalla del loader incluso con `--hood-splash` |
-| `--hood-splash` | Mostrar la pantalla de inicio opcional |
+| `--no-splash` o `mods\NO_SPLASH` | Desactivar un splash registrado por un mod |
 | `--profile-mods` | Registrar los [tiempos de arranque](docs/startup-performance.md) |
 | `--no-preload` | Desactivar la precarga de modelos en segundo plano |
 | Registro | `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log` |
