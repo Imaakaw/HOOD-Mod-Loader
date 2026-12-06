@@ -12,6 +12,7 @@ extends RefCounted
 ## This is a strong filter, not a sandbox: GDScript has no sandbox. Only install mods from people you trust.
 
 const BINARY_RES_EXT := ["res", "scn"]
+const CODE_TEXT_EXT := ["gd", "tscn", "tres", "json", "cfg"]
 const NATIVE_EXT := ["exe", "dll", "so", "dylib", "gdextension", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js",
 	"jse", "wsf", "wsh", "msi", "msp", "scr", "com", "pif", "jar", "lnk", "hta", "cpl", "reg", "sys", "sh", "app",
 	"apk", "py", "pyw", "appref-ms"]
@@ -169,11 +170,49 @@ static func _scan_file(rel: String, bytes: PackedByteArray, findings: Array) -> 
 		text = String(d.get("source", ""))
 	elif ext in BINARY_RES_EXT:
 		text = bytes.get_string_from_ascii()   # embedded script sources show up as plain text
-	elif ext == "json":
-		text = _json_code(bytes.get_string_from_utf8())
 	else:
-		text = bytes.get_string_from_utf8()
+		if not _valid_utf8(bytes):
+			# Preserve ASCII signatures in binary/unknown files. Code-bearing text with an invalid
+			# encoding is also held for review, since the scanner cannot reliably interpret it.
+			if ext in CODE_TEXT_EXT:
+				findings.append({"perm": "hidden_code", "file": rel, "line": 0, "text": "code or configuration is not valid UTF-8"})
+			text = bytes.get_string_from_ascii()
+		else:
+			text = bytes.get_string_from_utf8()
+		if ext == "json":
+			text = _json_code(text)
 	_scan_code(rel, text, findings)
+
+
+static func _valid_utf8(bytes: PackedByteArray) -> bool:
+	var i := 0
+	while i < bytes.size():
+		var first := int(bytes[i])
+		if first < 0x80:
+			i += 1
+			continue
+		var count := 0
+		if first >= 0xc2 and first <= 0xdf:
+			count = 2
+		elif first >= 0xe0 and first <= 0xef:
+			count = 3
+		elif first >= 0xf0 and first <= 0xf4:
+			count = 4
+		else:
+			return false
+		if i + count > bytes.size():
+			return false
+		var second := int(bytes[i + 1])
+		if second < 0x80 or second > 0xbf:
+			return false
+		if (first == 0xe0 and second < 0xa0) or (first == 0xed and second > 0x9f) \
+				or (first == 0xf0 and second < 0x90) or (first == 0xf4 and second > 0x8f):
+			return false
+		for j in range(2, count):
+			if bytes[i + j] < 0x80 or bytes[i + j] > 0xbf:
+				return false
+		i += count
+	return true
 
 
 ## Patches in JSON carry GDScript inside strings: pull those strings out and scan them as code.

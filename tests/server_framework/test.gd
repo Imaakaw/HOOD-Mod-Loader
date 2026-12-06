@@ -16,6 +16,11 @@ func run() -> void:
 	root.add_child(core)
 	var mode = load("res://hood_modloader/server_mode.gd").new(core)
 	core.add_child(mode)
+	mode._directory_url = "http://127.0.0.1:8790"
+	mode._on_heartbeat_completed(HTTPRequest.RESULT_TIMEOUT, 0, PackedStringArray(), PackedByteArray())
+	assert(mode._last_error.contains("timed out") and mode._last_error.contains("HOOD_Server_Local.bat"))
+	mode._on_heartbeat_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	assert(mode._last_error == "")
 	var framework = mode.framework
 	var mods: Array = [{"id": "one", "version": "1.0", "_state": "loaded", "_source": "private"}]
 	framework._bind_mods(mods)

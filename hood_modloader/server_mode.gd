@@ -327,7 +327,12 @@ func _send_heartbeat() -> void:
 func _on_heartbeat_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
 	_request_busy = false
 	if result != HTTPRequest.RESULT_SUCCESS or response_code < 200 or response_code >= 300:
-		_log_directory_error("Directory heartbeat failed (HTTP %d, result %d)" % [response_code, result])
+		var detail := ""
+		if result == HTTPRequest.RESULT_TIMEOUT:
+			detail = "; request timed out. Check that the configured directory is running and reachable"
+			if _is_local_http(_directory_url):
+				detail += " (for the local demo, start HOOD_Server_Local.bat)"
+		_log_directory_error("Directory heartbeat failed (HTTP %d, result %d)%s" % [response_code, result, detail])
 		return
 	_last_error = ""
 
