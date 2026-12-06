@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const http = require("node:http");
+const { handler: sharedModsHandler } = require("./shared_mods");
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number.parseInt(process.env.PORT || "8790", 10);
@@ -75,6 +76,11 @@ function publicRows() {
 		.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+const serveSharedMods = sharedModsHandler(process.env.SHARED_MODS_ROOT, send, (id) => {
+	const row = servers.get(id);
+	return row?.shared_mods === true && Date.now() - row.last_seen <= MAX_AGE_MS;
+});
+
 const server = http.createServer(async (req, res) => {
 	const url = new URL(req.url || "/", "http://directory.local");
 	if (req.method === "GET" && url.pathname === "/health") {
@@ -83,6 +89,7 @@ const server = http.createServer(async (req, res) => {
 	if (req.method === "GET" && url.pathname === "/api/servers") {
 		return send(res, 200, { servers: publicRows() });
 	}
+	if (req.method === "GET" && await serveSharedMods(url.pathname, res)) return;
 	if (req.method !== "POST" || url.pathname !== "/api/heartbeat") {
 		return send(res, 404, { error: "not found" });
 	}
@@ -94,6 +101,7 @@ const server = http.createServer(async (req, res) => {
 	} catch (error) {
 		return send(res, 400, { error: error.message });
 	}
+	if (!body || typeof body !== "object" || Array.isArray(body)) return send(res, 400, { error: "invalid heartbeat" });
 	const id = clean(body.id, 64);
 	const port = Number(body.port);
 	const maxPlayers = Number(body.max_players);
@@ -113,6 +121,7 @@ const server = http.createServer(async (req, res) => {
 		game_version: clean(body.game_version, 32),
 		loader_version: clean(body.loader_version, 32),
 		fingerprint: clean(body.fingerprint, 64),
+		...(body.shared_mods === true ? { shared_mods: true } : {}),
 	};
 	if (!row.address) return send(res, 400, { error: "could not determine server address" });
 	servers.set(id, { ...row, last_seen: Date.now() });

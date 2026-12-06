@@ -15,3 +15,9 @@ func player_count(): return peers.size()
 func peer_name(peer_id): return str(peers.get(peer_id, {}).get("name", ""))
 func kick(_peer_id): pass
 func host_game(_port, _max_players, _name): return false
+
+signal connection_failed(reason: String)
+var joins: Array = []
+func join_game(address: String, port: int, player_name: String) -> bool:
+	joins.append([address, port, player_name])
+	return true

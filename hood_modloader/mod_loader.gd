@@ -19,6 +19,7 @@ const VERSION := "0.9.9"
 const MANIFEST := "mod.json"
 const TAG := "[ModLoader] "
 const Patcher := preload("res://hood_modloader/script_patcher.gd")
+const ServerLaunch := preload("res://hood_modloader/server_launch.gd")
 const CorePatches := preload("res://hood_modloader/core_patches.gd")
 const Gdc := preload("res://hood_modloader/gdc_source.gd")
 const ModGuard := preload("res://hood_modloader/security/mod_guard.gd")
@@ -27,8 +28,6 @@ const Universal := preload("res://hood_modloader/compat/universal.gd")
 const Overlay := preload("res://hood_modloader/compat/overlay.gd")
 const GmlBridge := preload("res://hood_modloader/compat/gml/bridge.gd")
 const CACHE := "user://hood_cache"
-const BOOT_MARKER := CACHE + "/boot_marker"
-const DISABLED_PATCHES := CACHE + "/disabled_patches.json"
 const MOD_STATES := "user://hood_mods/mod_states.json"
 ## Mods the player allowed despite Mod Guard findings: {id: {hash, perms, approved_at}}.
 const TRUST := "user://hood_mods/trust.json"
@@ -40,6 +39,10 @@ const WHATS_NEW := "res://hood_modloader/whatsnew.json"
 signal mods_loaded(loaded: Array)
 
 var game_dir := ""
+var dedicated_launch := false
+var _dedicated_files_dir := ""
+var _dedicated_mods_dir := ""
+var _loader_cache := CACHE
 ## Every discovered mod (manifest + "_state", "_dir", "_source").
 var mods: Array[Dictionary] = []
 ## Mod entry-script instances by id.
@@ -98,7 +101,13 @@ var _overlay_full := false
 
 func _init() -> void:
 	game_dir = OS.get_executable_path().get_base_dir()
-	DirAccess.make_dir_recursive_absolute(CACHE)
+	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	dedicated_launch = ServerLaunch.requested(args)
+	if dedicated_launch:
+		_dedicated_files_dir = ServerLaunch.files_dir(args, game_dir)
+		_dedicated_mods_dir = ServerLaunch.mods_dir(args, game_dir)
+		_loader_cache = _dedicated_files_dir.path_join(".hood_cache")
+	DirAccess.make_dir_recursive_absolute(_loader_cache)
 	_open_log()
 	log_info("HOOD Mod Loader %s | Godot %s | HOOD %s | %s" % [VERSION, Engine.get_version_info().string,
 		ProjectSettings.get_setting("application/config/version", "?"), game_dir])
@@ -106,13 +115,13 @@ func _init() -> void:
 		mods_off = true
 		log_info("mods disabled (--no-mods or mods/DISABLE_MODS present)")
 		return
-	if FileAccess.file_exists(BOOT_MARKER):
+	if FileAccess.file_exists(_loader_cache.path_join("boot_marker")):
 		safe_mode = true
-		DirAccess.remove_absolute(BOOT_MARKER)
+		DirAccess.remove_absolute(_loader_cache.path_join("boot_marker"))
 		log_error("the previous start stopped while loading. SAFE MODE for this start: no script patches, no mod code. "
 			+ "Check this log, fix or remove the mod, and restart.")
 	else:
-		_write_text(BOOT_MARKER, "booting")
+		_write_text(_loader_cache.path_join("boot_marker"), "booting")
 	_discover()
 	if safe_mode:
 		return
@@ -187,10 +196,10 @@ func late_init() -> void:
 			server_mode.name = "HoodDedicatedServer"
 			add_child(server_mode)
 			hood.server = server_mode.framework
-			if server_mode.launch_requested() and not has_feature("dedicated_server"):
-				log_error("dedicated server requested, but the BOOT patch is unavailable; refusing a silent headless start")
+			if dedicated_launch and (not has_feature("dedicated_server") or not has_feature("dedicated_no_quests")):
+				log_error("dedicated server requested, but its startup or no-missions patch is unavailable; refusing to start")
 				get_tree().quit(2)
-			if not server_mode.launch_requested():
+			if not dedicated_launch:
 				servers = load("res://hood_modloader/server_browser.gd").new(self)
 			hood.world_ready.connect(freeze.on_world_ready)
 			hood.world_ready.connect(psx.apply, CONNECT_DEFERRED)
@@ -205,7 +214,7 @@ func late_init() -> void:
 			log_error("Mod Guard: override.cfg also runs a script that is NOT checked by the loader: " + a)
 		log_info("%d mod(s) loaded of %d found | fingerprint %s | features %s" % [
 			get_loaded_mods().size(), mods.size(), get_fingerprint(), _feature_text()])
-	DirAccess.remove_absolute(BOOT_MARKER)
+	DirAccess.remove_absolute(_loader_cache.path_join("boot_marker"))
 	_build_overlay()
 	mods_loaded.emit(get_loaded_mods())
 
@@ -219,7 +228,13 @@ func _plain_window_title() -> void:
 
 ## Called by the BOOT patch. Normal launches keep the game's original menu flow.
 func start_dedicated_server() -> bool:
-	return server_mode != null and server_mode.start_if_requested()
+	if not dedicated_launch:
+		return false
+	if server_mode == null or not has_feature("dedicated_server") or not has_feature("dedicated_no_quests"):
+		log_error("Dedicated startup or no-missions patch unavailable; refusing to launch the server")
+		get_tree().quit(2)
+		return true
+	return server_mode.start_if_requested()
 
 
 # ======================================================================== public API (also on `hood`)
@@ -766,13 +781,28 @@ func foreign_autoloads() -> PackedStringArray:
 
 func _mods_disabled() -> bool:
 	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
-	return args.has("--no-mods") or FileAccess.file_exists(game_dir.path_join("mods/DISABLE_MODS"))
+	var root := _dedicated_mods_dir if dedicated_launch else game_dir.path_join("mods")
+	return args.has("--no-mods") or FileAccess.file_exists(root.path_join("DISABLE_MODS"))
+
+
+func _mod_state_path() -> String:
+	return _dedicated_files_dir.path_join("mod_states.json") if dedicated_launch else MOD_STATES
+
+
+func _unpacked_root() -> String:
+	return _dedicated_files_dir.path_join(".hood_unpacked") if dedicated_launch else Universal.UNPACKED
 
 
 func _discover() -> void:
 	var found: Array[Dictionary] = []
 	var unpacked_in_use := {}
-	for root in [game_dir.path_join("mods"), "user://mods"]:
+	var server_mods := _dedicated_mods_dir
+	var roots := [server_mods, server_mods.path_join("shared")] if dedicated_launch else [game_dir.path_join("mods"), "user://mods"]
+	if dedicated_launch:
+		var result := DirAccess.make_dir_recursive_absolute(server_mods.path_join("shared"))
+		if result != OK:
+			log_error("could not create dedicated mods folder: " + server_mods)
+	for root: String in roots:
 		var dir := DirAccess.open(root)
 		if dir == null:
 			continue
@@ -791,15 +821,17 @@ func _discover() -> void:
 				_discover_pack(pack_path, f, pack_name, found)   # a HOOD Mod Loader pack: mounted as it is
 			else:
 				# any other zip: a mod as it was downloaded. Unpacked once, then looked at like a folder.
-				unpacked_in_use[Universal.unpacked_name(pack_path)] = true
+				unpacked_in_use[Universal.unpacked_name(pack_path, dedicated_launch)] = true
 				_discover_zip(pack_path, f, found)
 		var dirs := Array(dir.get_directories())
 		dirs.sort()
 		for d: String in dirs:
+			if dedicated_launch and (root != server_mods or d == "shared"):
+				continue
 			var mod_dir: String = root.path_join(d)
 			if _discover_dir(mod_dir, d, mod_dir, found) == 0:
 				log_info("folder mods/%s: nothing the loader can use inside, ignored" % d)
-	Universal.clean_unpacked(unpacked_in_use)
+	Universal.clean_unpacked(unpacked_in_use, _unpacked_root())
 	var seen := {}
 	for m in found:
 		if seen.has(m["id"]):
@@ -808,7 +840,7 @@ func _discover() -> void:
 		seen[m["id"]] = true
 		mods.append(m)
 	# the player's choice (MODS window) wins over "enabled" in mod.json
-	var states: Dictionary = _read_json(MOD_STATES, {})
+	var states: Dictionary = _read_json(_mod_state_path(), {})
 	var names := PackedStringArray()
 	for m in mods:
 		if states.has(m["id"]):
@@ -817,7 +849,8 @@ func _discover() -> void:
 		names.append(String(m["id"]) + ("" if bool(m.get("enabled", true)) else " (off)"))
 	log_info("found %d mod(s): %s" % [mods.size(), ", ".join(names)])
 	# classic mods: their files go next to HOOD.exe while they are on (and leave when they are off)
-	Classic.sync(game_dir, mods, log_info, log_error)
+	if not dedicated_launch:
+		Classic.sync(game_dir, mods, log_info, log_error)
 
 
 ## A HOOD Mod Loader .pck/.zip pack: checked by Mod Guard BEFORE mounting (mounting makes its scripts loadable).
@@ -858,7 +891,7 @@ func _discover_zip(zip_path: String, f: String, found: Array[Dictionary]) -> voi
 		held.merge({"id": Classic._slug(title), "name": title, "version": "?", "entry": "", "_dir": "",
 			"_source": zip_path, "_guard": scan})
 		return false
-	var dir := Universal.unpack(zip_path, check, log_error)
+	var dir := Universal.unpack(zip_path, check, log_error, _unpacked_root())
 	if dir == "":
 		if not held.is_empty():
 			found.append(held)
@@ -870,13 +903,18 @@ func _discover_zip(zip_path: String, f: String, found: Array[Dictionary]) -> voi
 ## Every mod a folder holds (see compat/universal.gd), checked by Mod Guard. Returns how many.
 func _discover_dir(mod_dir: String, folder: String, source: String, found: Array[Dictionary]) -> int:
 	var list := Universal.detect(mod_dir, folder, game_dir, log_error)
+	var supported := 0
 	for m: Dictionary in list:
+		if dedicated_launch and m.has("_classic"):
+			log_error("dedicated mods cannot install classic files next to the game", String(m["id"]))
+			continue
+		supported += 1
 		m["_source"] = source
 		var declared: Array = m.get("permissions", []) if m.get("permissions") is Array else []
 		m["_guard"] = ModGuard.scan_dir(String(m.get("_scan_dir", m["_dir"])), declared)
 		m.erase("_scan_dir")
 		found.append(m)
-	return list.size()
+	return supported
 
 
 ## Early phase: mounts the .pck packs inside mod folders, applies classic mods' override.cfg settings and
@@ -904,6 +942,7 @@ func _mount_mod_packs() -> void:
 	if entries.is_empty():
 		return
 	var ov := Overlay.new()
+	ov.cache_dir = _loader_cache
 	ov.log_info = log_info
 	ov.log_error = log_error
 	var pck := game_dir.path_join("HOOD.pck")
@@ -950,14 +989,14 @@ func _start_gml(m: Dictionary) -> void:
 
 ## Turns a mod on/off for the next start (saved per player, overrides "enabled" in mod.json).
 func set_mod_enabled(mod_id: String, on: bool) -> void:
-	var states: Dictionary = _read_json(MOD_STATES, {})
+	var states: Dictionary = _read_json(_mod_state_path(), {})
 	states[mod_id] = on
-	_write_text(MOD_STATES, JSON.stringify(states, "\t"))
+	_write_text(_mod_state_path(), JSON.stringify(states, "\t"))
 	log_info("%s for the next start" % ("enabled" if on else "disabled"), mod_id)
 
 
 func is_mod_enabled(mod_id: String) -> bool:
-	var states: Dictionary = _read_json(MOD_STATES, {})
+	var states: Dictionary = _read_json(_mod_state_path(), {})
 	if states.has(mod_id):
 		return bool(states[mod_id])
 	for m in mods:
@@ -968,7 +1007,7 @@ func is_mod_enabled(mod_id: String) -> bool:
 
 func _patch_scripts() -> void:
 	var all: Array = []
-	for p: Dictionary in CorePatches.list():
+	for p: Dictionary in CorePatches.list(dedicated_launch):
 		var row := p.duplicate()
 		row["mod"] = "core"
 		all.append(row)
@@ -978,17 +1017,18 @@ func _patch_scripts() -> void:
 		for p in _mod_patches(m):
 			all.append(p)
 
-	var disabled: Dictionary = _read_json(DISABLED_PATCHES, {})
+	var disabled: Dictionary = _read_json(_loader_cache.path_join("disabled_patches.json"), {})
 	if not disabled.is_empty():
 		all = all.filter(func(p: Dictionary) -> bool: return not disabled.has(p["script"]))
 		log_error("patches skipped for scripts that failed to compile last time: %s (delete %s to retry)" % [
-			", ".join(PackedStringArray(disabled.keys())), ProjectSettings.globalize_path(DISABLED_PATCHES)])
+			", ".join(PackedStringArray(disabled.keys())), ProjectSettings.globalize_path(_loader_cache.path_join("disabled_patches.json"))])
 
 	var pck := game_dir.path_join("HOOD.pck")
 	var stamp := "%d:%d" % [FileAccess.get_modified_time(pck), _file_size(pck)]
 	# the overlay can replace a script that also gets patched: its key is part of the patch cache's
 	var key := "%s|%s|%s|%s" % [VERSION, stamp, overlay_key, JSON.stringify(all).sha256_text()]
 	var patcher := Patcher.new()
+	patcher.cache_dir = _loader_cache
 	patcher.log_info = log_info
 	patcher.log_error = log_error
 	if not patcher.build_and_mount(all, key):
@@ -997,15 +1037,15 @@ func _patch_scripts() -> void:
 	patched_scripts = patcher.scripts
 	patch_failures = patcher.failed
 
-	for p: Dictionary in CorePatches.list():
+	for p: Dictionary in CorePatches.list(dedicated_launch):
 		features[p["feature"]] = true
 	for f: Dictionary in patcher.failed:
 		if f.get("mod") != "core":
 			continue
-		for p: Dictionary in CorePatches.list():
+		for p: Dictionary in CorePatches.list(dedicated_launch):
 			if p["script"] == f["script"] and p.get("desc") == f.get("desc") and not bool(p.get("optional", false)):
 				features[p["feature"]] = false
-	for p: Dictionary in CorePatches.list():
+	for p: Dictionary in CorePatches.list(dedicated_launch):
 		if not patched_scripts.has(p["script"]):
 			features[p["feature"]] = false
 
@@ -1045,12 +1085,12 @@ func _verify_patches() -> void:
 		if not patched_scripts.is_empty():
 			log_info("verified %d patched script(s)" % patched_scripts.size())
 		return
-	var disabled: Dictionary = _read_json(DISABLED_PATCHES, {})
+	var disabled: Dictionary = _read_json(_loader_cache.path_join("disabled_patches.json"), {})
 	disabled.merge(broken, true)
-	_write_text(DISABLED_PATCHES, JSON.stringify(disabled, "\t"))
+	_write_text(_loader_cache.path_join("disabled_patches.json"), JSON.stringify(disabled, "\t"))
 	for path in broken:
 		log_error("PATCHED SCRIPT FAILED TO COMPILE: %s. Its patches are disabled from the next start; restart the game." % path)
-		for p: Dictionary in CorePatches.list():
+		for p: Dictionary in CorePatches.list(dedicated_launch):
 			if p["script"] == path:
 				features[p["feature"]] = false
 

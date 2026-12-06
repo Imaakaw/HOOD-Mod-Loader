@@ -29,8 +29,8 @@ const STORAGE := "res://scripts/gameplay/storage_volume.gd"
 const WORLD_PROP := "res://scripts/props/world_prop.gd"
 
 
-static func list() -> Array:
-	return [
+static func list(dedicated := false) -> Array:
+	var patches := [
 		# ---- phone: modifiable app list + hooks for mod apps
 		{"feature": "phone", "script": PHONE, "desc": "APPS becomes a static var",
 			"find": "const APPS: Array[Dictionary] = [", "replace": "static var APPS: Array[Dictionary] = ["},
@@ -210,3 +210,9 @@ static func list() -> Array:
 			"func": "_physics_process",
 			"prepend": "if HoodModLoader.idle_throttle and sleeping and net_carried_by == 0 and (Engine.get_physics_frames() + get_instance_id()) % 4 != 0:\n\treturn"},
 	]
+	if dedicated:
+		# Keep the game's original constant data intact, but expose no active quests.
+		patches.append({"feature": "dedicated_no_quests", "script": QUEST_CATALOG, "desc": "empty dedicated quest catalog",
+			"find": "static var QUESTS: Array[Dictionary] = [",
+			"replace": "static var QUESTS: Array[Dictionary] = []\nconst _HOOD_INACTIVE_QUESTS: Array[Dictionary] = ["})
+	return patches

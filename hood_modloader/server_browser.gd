@@ -1,6 +1,7 @@
 extends RefCounted
 ## SERVERS menu for a self-hosted public directory plus the existing saved ENet address list.
 
+const ServerDownloads := preload("res://hood_modloader/server_downloads.gd")
 const FILE := "user://hood_mods/servers.json"
 const DIRECTORY_FILE := "user://hood_mods/server_directory_url.txt"
 const WINDOW := &"hood_servers"
@@ -22,6 +23,10 @@ var _manual_port: LineEdit
 var _manual_name: LineEdit
 var _http: HTTPRequest
 var _http_busy := false
+var _directory_request_base := ""
+var _listed_directory_base := ""
+var _downloads: ServerDownloads
+var _join_pending := false
 var _public_servers: Array = []
 var _wide_layout := true
 
@@ -33,6 +38,8 @@ func _init(core) -> void:
 	_http.timeout = 15.0
 	loader.add_child(_http)
 	_http.request_completed.connect(_on_directory_completed)
+	_downloads = ServerDownloads.new()
+	loader.add_child(_downloads)
 	hood.ui.add_menu_button("SERVERS", func() -> void: hood.ui.toggle(WINDOW), "loader", false, "PlayRow")
 	hood.ui.on_node("MainMenu", _compact_main_menu)
 	var viewport_size: Vector2 = loader.get_viewport().get_visible_rect().size
@@ -219,7 +226,8 @@ func _fill_server_list() -> void:
 		public_subtitle += public_endpoint
 		var player_text := "%d/%d" % [public_players, public_max]
 		_add_server_card(public_title, public_subtitle, public_tags, player_text, public_motd,
-			_join.bind(public_address, public_port))
+			_join_public.bind(public_address, public_port, String(public_row.get("id", "")),
+				public_row.get("shared_mods", false) == true, _listed_directory_base))
 		public_count += 1
 	if public_count == 0:
 		var public_empty := "No public servers found."
@@ -436,6 +444,7 @@ func _refresh_directory() -> void:
 		_say(_t("Loading public servers..."), false)
 		return
 	_http_busy = true
+	_directory_request_base = base
 	_say(_t("Loading public servers..."), false)
 	var err := _http.request(base + "/api/servers", PackedStringArray(["Accept: application/json"]))
 	if err != OK:
@@ -456,6 +465,7 @@ func _on_directory_completed(result: int, response_code: int, _headers: PackedSt
 	if not (rows is Array):
 		_say(_t("Could not read the server directory: %s") % "invalid response", true)
 		return
+	_listed_directory_base = _directory_request_base
 	_public_servers = rows
 	_fill_server_list()
 	_say(_t("Servers found: %d") % _public_servers.size(), false)
@@ -496,7 +506,25 @@ func _join_search_query(value: String) -> void:
 			port = typed_port
 	_join(address, port)
 
+func _join_public(address: String, port: int, id: String, has_downloads: bool, base: String) -> void:
+	if _join_pending:
+		return
+	if has_downloads:
+		_join_pending = true
+		_say(_t("Downloading shared server mods…"), false)
+		var result: Dictionary = await _downloads.prepare(base, id)
+		_join_pending = false
+		if not result["ok"]:
+			_say(_t(result["error"]), true)
+			return
+		if int(result["count"]) > 0:
+			loader.log_info("Verified shared server archives: " + ProjectSettings.globalize_path(result["folder"]))
+	_join(address, port)
+
+
 func _join(address: String, port: int) -> void:
+	if _join_pending:
+		return
 	address = address.strip_edges()
 	if address == "":
 		_say(_t("Enter an address first."), true)
