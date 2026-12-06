@@ -1,4 +1,9 @@
 {
+  "Download server mods?": "¿Descargar los mods del servidor?",
+  "Download the shared mods for this server and connect? Files are saved without installing them.": "¿Quieres descargar los mods compartidos de este servidor y conectarte? Los archivos se guardan sin instalarse.",
+  "Download": "Descargar",
+  "Cancel": "Cancelar",
+  "Downloading shared server mods…": "Descargando los mods compartidos del servidor…",
   "MODS": "MODS",
   "Mods": "Mods",
   "No mods installed. Put them in the mods folder.": "No hay mods instalados. Ponlos en la carpeta mods.",

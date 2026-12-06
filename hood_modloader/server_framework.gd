@@ -10,6 +10,24 @@ signal player_left(peer_id: int, player_name: String)
 var _running := false
 var _details := {}
 var _players := {}
+var _mods: Array = []
+
+
+## Snapshot of discovered dedicated-server mods and their current loader state.
+func mods() -> Array:
+	var result: Array = []
+	for mod: Dictionary in _mods:
+		result.append({
+			"id": String(mod.get("id", "")),
+			"version": String(mod.get("version", "?")),
+			"enabled": bool(mod.get("enabled", true)),
+			"state": String(mod.get("_state", "discovered")),
+		})
+	return result
+
+
+func _bind_mods(source: Array) -> void:
+	_mods = source
 
 
 ## True after the dedicated server's Net.session_started, until the session ends.

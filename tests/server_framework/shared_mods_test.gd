@@ -91,14 +91,40 @@ func run() -> void:
 	root.add_child(loader)
 	var browser = load("res://hood_modloader/server_browser.gd").new(loader)
 	var net := root.get_node("Net")
-	await browser._join_public("127.0.0.1", 27015, "published", true, bad_base)
+	DirAccess.remove_absolute(cached)
+	assert(not FileAccess.file_exists(cached))
+	browser._join_public("127.0.0.1", 27015, "published", true, base)
+	var dialog := loader.get_node("HoodServerModDownload") as ConfirmationDialog
+	assert(dialog.visible and dialog.ok_button_text == "Download")
+	browser._join_public("127.0.0.1", 27016, "legacy", false, "")
+	await create_timer(0.1).timeout
+	assert(net.joins.is_empty() and not FileAccess.file_exists(cached))
+	dialog.get_cancel_button().pressed.emit()
+	await process_frame
+	assert(not browser._join_pending)
+	assert(net.joins.is_empty() and not FileAccess.file_exists(cached))
+
+	browser._join_public("127.0.0.1", 27015, "published", true, bad_base)
+	dialog = loader.get_node("HoodServerModDownload") as ConfirmationDialog
+	dialog.get_ok_button().pressed.emit()
+	await _wait_for_join_attempt(browser)
 	assert(net.joins.is_empty())
-	await browser._join_public("127.0.0.1", 27015, "published", true, base)
-	assert(net.joins.size() == 1)
-	await browser._join_public("127.0.0.1", 27016, "legacy", false, "")
+	browser._join_public("127.0.0.1", 27015, "published", true, base)
+	dialog = loader.get_node("HoodServerModDownload") as ConfirmationDialog
+	dialog.get_ok_button().pressed.emit()
+	await _wait_for_join_attempt(browser)
+	assert(net.joins.size() == 1 and FileAccess.get_sha256(cached) == sha)
+	browser._join_public("127.0.0.1", 27016, "legacy", false, "")
 	assert(net.joins.size() == 2)
 	browser = null
 	loader.queue_free()
 	await process_frame
 	print("PASS: dedicated launch and quest catalog, real mod download, cache and checksum rejection")
 	quit()
+
+
+func _wait_for_join_attempt(browser) -> void:
+	var deadline := Time.get_ticks_msec() + 5000
+	while browser._join_pending and Time.get_ticks_msec() < deadline:
+		await process_frame
+	assert(not browser._join_pending)

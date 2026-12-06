@@ -21,6 +21,11 @@ cat "$test_dir/test.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/test.log"; then exit 1; fi
 grep -q '^PASS: session signals, peer tracking, snapshots, disconnects and configuration$' "$test_dir/test.log"
 
+"$godot_bin" --headless --path "$test_dir" --script res://dependency_test.gd --quit-after 600 -- --no-mods > "$test_dir/dependencies.log" 2>&1 || { cat "$test_dir/dependencies.log"; exit 1; }
+cat "$test_dir/dependencies.log"
+if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/dependencies.log"; then exit 1; fi
+grep -q '^PASS: dependency ordering and failure propagation$' "$test_dir/dependencies.log"
+
 "$godot_bin" --headless --path "$test_dir" --script res://network_test.gd --quit-after 1800 > "$test_dir/network.log" 2>&1 || { cat "$test_dir/network.log"; exit 1; }
 cat "$test_dir/network.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/network.log"; then exit 1; fi

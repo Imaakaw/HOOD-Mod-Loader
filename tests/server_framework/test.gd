@@ -17,6 +17,14 @@ func run() -> void:
 	var mode = load("res://hood_modloader/server_mode.gd").new(core)
 	core.add_child(mode)
 	var framework = mode.framework
+	var mods: Array = [{"id": "one", "version": "1.0", "_state": "loaded", "_source": "private"}]
+	framework._bind_mods(mods)
+	assert(framework.mods() == [{"id": "one", "version": "1.0", "enabled": true, "state": "loaded"}])
+	var mod_snapshot = framework.mods()
+	mod_snapshot[0]["state"] = "changed"
+	assert(framework.mods()[0]["state"] == "loaded")
+	mods[0]["_state"] = "error: dependency"
+	assert(framework.mods()[0]["state"] == "error: dependency")
 	var events: Array = []
 	framework.started.connect(func(): events.append("start"))
 	framework.stopped.connect(func(): events.append("stop"))

@@ -509,16 +509,35 @@ func _join_search_query(value: String) -> void:
 func _join_public(address: String, port: int, id: String, has_downloads: bool, base: String) -> void:
 	if _join_pending:
 		return
-	if has_downloads:
-		_join_pending = true
-		_say(_t("Downloading shared server mods…"), false)
-		var result: Dictionary = await _downloads.prepare(base, id)
+	if not has_downloads:
+		_join(address, port)
+		return
+	_join_pending = true
+	var dialog := ConfirmationDialog.new()
+	dialog.name = "HoodServerModDownload"
+	dialog.title = _t("Download server mods?")
+	dialog.dialog_text = _t("Download the shared mods for this server and connect? Files are saved without installing them.")
+	dialog.ok_button_text = _t("Download")
+	dialog.cancel_button_text = _t("Cancel")
+	loader.add_child(dialog)
+	dialog.canceled.connect(func() -> void:
 		_join_pending = false
-		if not result["ok"]:
-			_say(_t(result["error"]), true)
-			return
-		if int(result["count"]) > 0:
-			loader.log_info("Verified shared server archives: " + ProjectSettings.globalize_path(result["folder"]))
+		dialog.queue_free(), CONNECT_ONE_SHOT)
+	dialog.confirmed.connect(func() -> void:
+		dialog.queue_free()
+		_download_and_join(address, port, id, base), CONNECT_ONE_SHOT)
+	dialog.popup_centered()
+
+
+func _download_and_join(address: String, port: int, id: String, base: String) -> void:
+	_say(_t("Downloading shared server mods…"), false)
+	var result: Dictionary = await _downloads.prepare(base, id)
+	_join_pending = false
+	if not result["ok"]:
+		_say(_t(result["error"]), true)
+		return
+	if int(result["count"]) > 0:
+		loader.log_info("Verified shared server archives: " + ProjectSettings.globalize_path(result["folder"]))
 	_join(address, port)
 
 

@@ -23,6 +23,12 @@ if not exist "%HOOD_GAME%\HOOD.exe" (
 	pause
 	exit /b 1
 )
+for %%F in (override.cfg hood_modloader\mod_loader.gd hood_modloader\late.gd hood_modloader\server_mode.gd hood_modloader\server_framework.gd) do (
+	if not exist "%HOOD_GAME%\%%F" (
+		echo Missing server runtime file: %%F. Install the complete HOOD Mod Loader next to HOOD.exe.
+		exit /b 1
+	)
+)
 cd /d "%HOOD_GAME%"
 if not exist "%HOOD_GAME%\steam_appid.txt" (
 	echo 5165390>"%HOOD_GAME%\steam_appid.txt"
