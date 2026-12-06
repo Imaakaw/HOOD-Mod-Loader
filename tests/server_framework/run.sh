@@ -8,7 +8,7 @@ trap 'rm -rf "$test_dir"' EXIT
 cp "$root_dir"/tests/server_framework/*.gd "$root_dir"/tests/server_framework/project.godot "$test_dir/"
 mkdir -p "$test_dir/hood_modloader"
 cp "$root_dir/hood_modloader/server_mode.gd" "$root_dir/hood_modloader/server_framework.gd" "$root_dir/hood_modloader/net_sync.gd" "$test_dir/hood_modloader/"
-cp "$root_dir"/hood_modloader/{server_launch,server_downloads,server_browser,server_directory,core_patches,script_patcher,gdc_source,mod_loader,classic_mods,voice_chat}.gd "$test_dir/hood_modloader/"
+cp "$root_dir"/hood_modloader/{server_launch,server_downloads,server_instances,server_browser,server_directory,core_patches,script_patcher,gdc_source,mod_loader,classic_mods,voice_chat}.gd "$test_dir/hood_modloader/"
 cp "$root_dir"/hood_modloader/server_directory.cfg "$test_dir/hood_modloader/"
 mkdir -p "$test_dir/hood_modloader/compat/gml" "$test_dir/hood_modloader/security"
 cp "$root_dir"/hood_modloader/compat/{universal,overlay}.gd "$test_dir/hood_modloader/compat/"

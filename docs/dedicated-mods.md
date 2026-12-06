@@ -64,7 +64,13 @@ Se admiten hasta 16 ZIP, de hasta 16 MiB cada uno y 64 MiB en total. Los nombres
 
 <!-- coderabbit-ai-generated-section:v1:b3b22eb49d500e7ed06d2fba9f6e04e39ad231a83b9eef223fd4dcd0946bc89d -->
 
-El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://hood_mods/server_downloads/`. Después de verificar todos los ZIP, guarda un registro por servidor con sus hashes y tamaños; si no puede verificar o guardar el registro, no intenta conectar. El registro prepara el trabajo de instancias y no instala ni autoriza la ejecución del código.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a3f1cdee77cd896cf43a1993737035b446565aea4db9ab3c26d101431c748908 -->
+
+El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://hood_mods/server_downloads/`. Después de verificar todos los ZIP, guarda un registro por servidor con sus hashes y tamaños y prepara una copia separada por servidor y versión en `user://hood_mods/server_instances/`. Antes de reutilizar esa copia comprueba de nuevo su contenido. Si falla la verificación o la copia, no intenta conectar. Los archivos preparados no se instalan ni autorizan la ejecución del código.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 --> Las conexiones directas por IP no conocen el manifiesto.
 

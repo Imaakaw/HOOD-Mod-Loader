@@ -141,6 +141,7 @@
   "World saved.": "Mundo guardado.",
   "Could not save the world.": "No se pudo guardar el mundo.",
   "Admin session closed.": "Sesión de administrador cerrada.",
+  "Could not prepare the verified server mod instance": "No se pudo preparar la instancia verificada de mods del servidor.",
   "World saved; server is shutting down.": "Mundo guardado; el servidor se está apagando.",
   "Still waiting for the request. Close and reopen the panel.": "La solicitud todavía no llega. Cierra y vuelve a abrir el panel.",
   "Requesting access from server…": "Solicitando acceso al servidor…",
