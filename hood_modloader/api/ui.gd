@@ -24,6 +24,8 @@ extends RefCounted
 const HUD_SCRIPT := "res://scripts/ui/hud.gd"
 const MODS_WINDOW := &"hood_mods"
 const ModWindow := preload("res://hood_modloader/api/mod_window.gd")
+const SceneInspector := preload("res://hood_modloader/scene_inspector.gd")
+const INSPECTOR_WINDOW := &"hood_scene_inspector"
 
 var hood
 var _node_hooks: Array = []     # [{match, cb}]
@@ -31,6 +33,7 @@ var _menu_buttons: Array = []   # [{label, cb, accent, mod, after}]
 var _main_menu: Node
 var _windows := {}              # id -> {title, build, opts}
 var _hud_parts: Array = []      # [{make, mod}]
+var _inspector: SceneInspector
 
 
 func _init(api) -> void:
@@ -388,10 +391,20 @@ func _build_mods_window(box: VBoxContainer, _w: Node) -> void:
 		list.add_child(rule())
 	box.add_child(button("OPEN MODS FOLDER", func() -> void:
 		OS.shell_open(ProjectSettings.globalize_path(loader.game_dir.path_join("mods"))), UIThemeLegacy.FONT_MD))
+	box.add_child(button("SCENE INSPECTOR", _open_scene_inspector, UIThemeLegacy.FONT_MD))
 	var foot := _t("HOOD Mod Loader %s  -  fingerprint %s") % [loader.VERSION, loader.get_fingerprint()]
 	if not loader.patch_failures.is_empty():
 		foot += "  -  " + _t("%d patch error(s), see logs/hood_modloader.log") % loader.patch_failures.size()
 	box.add_child(text(foot, true))
+
+
+func _open_scene_inspector() -> void:
+	if not is_instance_valid(_inspector):
+		_inspector = SceneInspector.new(hood, self)
+		hood.add_child(_inspector)
+		window(INSPECTOR_WINDOW, "Scene Inspector", _inspector.build,
+			{"width": 640, "on_open": _inspector.on_open, "on_close": _inspector.on_close})
+	open(INSPECTOR_WINDOW)
 
 
 const GUARD_OK := Color(0.45, 0.85, 0.5)
