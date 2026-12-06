@@ -18,7 +18,8 @@ func _init() -> void:
 
 
 ## Returns {ok, count, folder, generation, instance} or {ok: false, error}. It does not install or execute packages.
-func prepare(base: String, server_id: String) -> Dictionary:
+## Set stage_instance to false when only the verified download is needed.
+func prepare(base: String, server_id: String, stage_instance := true) -> Dictionary:
 	var id_pattern := RegEx.create_from_string("^[A-Za-z0-9_-]{1,64}$")
 	var hash_pattern := RegEx.create_from_string("^[a-f0-9]{64}$")
 	if id_pattern.search(server_id) == null:
@@ -82,10 +83,11 @@ func prepare(base: String, server_id: String) -> Dictionary:
 		generation = _record_generation(folder, base, server_id, sizes)
 		if generation == "":
 			return _error("Could not record the verified server mod list")
-		var staged := ServerInstances.prepare(base, server_id, generation)
-		if not staged["ok"]:
-			return staged
-		instance = staged["folder"]
+		if stage_instance:
+			var staged := ServerInstances.prepare(base, server_id, generation)
+			if not staged["ok"]:
+				return staged
+			instance = staged["folder"]
 	return {"ok": true, "count": sizes.size(), "folder": folder, "generation": generation, "instance": instance}
 
 

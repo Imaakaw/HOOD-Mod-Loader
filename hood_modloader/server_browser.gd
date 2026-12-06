@@ -605,9 +605,7 @@ func _join_public(address: String, port: int, id: String, has_downloads: bool, b
 	var dialog := ConfirmationDialog.new()
 	dialog.name = "HoodServerModDownload"
 	dialog.title = _t("Download server mods?")
-	dialog.dialog_text = _t("Download the server mods? Downloaded files are not installed yet.")
-	if OS.get_name() == "Windows" and not SandboxLaunch.is_guest():
-		dialog.dialog_text = _t("Download server mods? If needed, HOOD will open Windows Sandbox with networking. Continue only if you trust this server.")
+	dialog.dialog_text = _t("Download the server mods? Install the downloaded files manually.")
 	dialog.ok_button_text = _t("Download")
 	dialog.cancel_button_text = _t("Cancel")
 	loader.add_child(dialog)
@@ -622,7 +620,7 @@ func _join_public(address: String, port: int, id: String, has_downloads: bool, b
 
 func _download_and_join(address: String, port: int, id: String, base: String, requirements = null) -> void:
 	_say(_t("Downloading shared server mods…"), false)
-	var result: Dictionary = await _downloads.prepare(base, id)
+	var result: Dictionary = await _downloads.prepare(base, id, false)
 	if not result["ok"]:
 		_join_pending = false
 		loader.log_error("server mod preparation failed: " + str(result["error"]))
@@ -631,26 +629,12 @@ func _download_and_join(address: String, port: int, id: String, base: String, re
 	if int(result["count"]) > 0:
 		loader.log_info("Verified shared server archives: " + ProjectSettings.globalize_path(result["folder"]))
 	var problem := _requirements_problem(requirements, int(result["count"]))
-	if problem == DIFFERENT_MODS and int(result["count"]) > 0 and OS.get_name() == "Windows" and not SandboxLaunch.is_guest():
-		if not _valid_isolated_endpoint(address, port):
-			_join_pending = false
-			_say(_t("Use a server address reachable from Windows Sandbox. Loopback addresses stay inside the Sandbox."), true)
-			return
-		_say(_t("Starting Windows Sandbox…"), false)
-		var launched := await SandboxLaunch.launch(loader.game_dir, result["instance"], {
-			"server_id": id, "address": address, "port": port, "requirements": requirements,
-		}, loader.get_tree())
-		_join_pending = false
-		if launched["ok"]:
-			# Close the original client only after the helper requests Sandbox startup.
-			loader.get_tree().quit()
-		else:
-			loader.log_info("Windows Sandbox launch failed: " + str(launched.get("details", "")))
-			_say(_t(launched["message"]), true)
-		return
 	_join_pending = false
 	if problem != "":
-		_say(_t(problem), true)
+		var message := _t(problem)
+		if int(result["count"]) > 0 and problem == DIFFERENT_MODS:
+			message += "\n" + (_t("Copy the ZIP files from %s to HOOD/mods, restart HOOD, and try again.") % ProjectSettings.globalize_path(result["folder"]))
+		_say(message, true)
 		return
 	_join(address, port)
 

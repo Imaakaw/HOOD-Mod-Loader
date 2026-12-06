@@ -446,6 +446,7 @@ func run() -> void:
 	browser._join_public("127.0.0.1", 27015, "published", true, base)
 	var dialog := loader.get_node("HoodServerModDownload") as ConfirmationDialog
 	assert(dialog.visible and dialog.ok_button_text == "Download")
+	assert(dialog.dialog_text.contains("manually"))
 	browser._join_public("127.0.0.1", 27016, "legacy", false, "")
 	await create_timer(0.1).timeout
 	assert(net.joins.is_empty() and not FileAccess.file_exists(cached))
@@ -471,7 +472,8 @@ func run() -> void:
 	await _wait_for_join_attempt(browser)
 	assert(net.joins.is_empty() and FileAccess.get_sha256(cached) == sha)
 	assert(browser._status.text.contains("not active"))
-	# The browser shows and logs the reason instead of attempting to join.
+	# Joining no longer prepares an isolated instance or installs mods, even if
+	# an old instance has unexpected content. It tells the player where to install.
 	hidden = FileAccess.open(instance.path_join("mods/.extra"), FileAccess.WRITE)
 	hidden.store_string("unexpected")
 	hidden.close()
@@ -479,9 +481,10 @@ func run() -> void:
 	dialog = loader.get_node("HoodServerModDownload") as ConfirmationDialog
 	dialog.get_ok_button().pressed.emit()
 	await _wait_for_join_attempt(browser)
-	assert(net.joins.is_empty() and browser._status.text.contains("unexpected files or links"))
-	assert(loader.messages.any(func(message): return message.contains("server mod preparation failed") and message.contains("unexpected files or links")))
+	assert(net.joins.is_empty() and browser._status.text.contains("Copy the ZIP files"))
+	assert(browser._status.text.contains(ProjectSettings.globalize_path(downloaded["folder"])))
 	assert(FileAccess.get_file_as_string(instance.path_join("mods/.extra")) == "unexpected")
+	assert(FileAccess.get_file_as_string("user://mods/personal.txt") == "personal data")
 	assert(DirAccess.remove_absolute(instance.path_join("mods/.extra")) == OK)
 	loader.net.mods = requirements["mods"].duplicate(true)
 	loader.net.mods["client-cosmetic"] = {"version": "1", "hash": "", "mp": "local"}

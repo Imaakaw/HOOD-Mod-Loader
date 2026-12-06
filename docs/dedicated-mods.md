@@ -64,7 +64,13 @@ Al pulsar **JOIN** en una entrada que ofrece mods, el cliente pregunta si quiere
 
 <!-- coderabbit-ai-generated-section:v1:2cc57fb294bc43d74aca37997925c344118ae22bae80f6aeb66a584da393c8ab -->
 
-El directorio y el servidor deben anunciar `mod_requirements` para comprobar versiones y hashes de los mods activos. Si faltan esos datos o un hash requerido, el cliente se detiene. Si los mods no coinciden, Windows puede iniciar el flujo aislado descrito abajo; el invitado debe cargar los mods correspondientes antes de conectar. Los directorios y servidores anteriores que ofrecen ZIP necesitan actualizarse. La información anunciada es orientativa y puede quedar desactualizada; no autentica el servidor ni sustituye la comprobación de seguridad. Las conexiones directas y las entradas sin descarga conservan su flujo.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1ab00331e4f7aecda71a5ef6e3574cdb124414c08b64f36c018900e930966e85 -->
+
+El directorio y el servidor deben anunciar `mod_requirements` para comprobar versiones y hashes de los mods activos. Si faltan esos datos o un hash requerido, el cliente se detiene. Si los mods no coinciden, muestra la carpeta de los ZIP: cópialos manualmente a `HOOD/mods/`, reinicia HOOD y vuelve a intentar. Los directorios y servidores anteriores que ofrecen ZIP necesitan actualizarse. La información anunciada es orientativa y puede quedar desactualizada; no autentica el servidor ni sustituye la comprobación de seguridad. Las conexiones directas y las entradas sin descarga conservan su flujo.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -94,7 +100,13 @@ Se admiten hasta 16 ZIP, de hasta 16 MiB cada uno y 64 MiB en total. Los nombres
 
 <!-- coderabbit-ai-generated-section:v1:e16383b705eeabbe715f7e88f09122b64875df46a1973c7ce4c31d5ed97ebe2e -->
 
-El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://hood_mods/server_downloads/`. Después de verificar todos los ZIP, guarda un registro por servidor con sus hashes y tamaños y prepara una copia separada por servidor y versión en `user://hood_mods/server_instances/`. Antes de reutilizar esa copia comprueba de nuevo su contenido. Si una copia dañada solo contiene los archivos previstos, la conserva en cuarentena y la reconstruye a partir de los ZIP verificados; los enlaces y archivos inesperados se rechazan sin modificar la instancia. Si no se puede preparar y verificar la copia, no intenta conectar y muestra el motivo en el navegador y el registro. La preparación solo verifica los archivos; la instalación se hace en el invitado cuando eliges el flujo aislado.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:508539042c7c30e71bf83b13222c40308f32438e4f81b94874ff586bc5b194b5 -->
+
+El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://hood_mods/server_downloads/`. Después de verificar los ZIP, guarda un registro por servidor con sus hashes y tamaños. La descarga desde el navegador no prepara una instancia ni instala los mods. Cuando los mods requeridos no están activos o no coinciden, muestra la ruta de los ZIP descargados para copiarlos manualmente. Los nombres de los ZIP en caché son sus hashes.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -108,7 +120,19 @@ El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://ho
 
 <!-- coderabbit-ai-generated-section:v1:0e434a7f5a793ae2eb06e0fd56a16e983df2cf98da64345b0b6769cd75df28a3 -->
 
-El cliente principal guarda los ZIP sin instalarlos. La activación desde **Download** solo está disponible dentro del flujo experimental de Windows Sandbox que se describe a continuación.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4f5c0125c5c7ef3a84b6b0ea2fd4d37fd4ef06b798aec03c2b3a7e2168499e81 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:17a396b8840c3a89c9240a9773f936a5e502cfdb8c762402ffee23eb1039d3ea -->
+
+El cliente guarda los ZIP sin instalarlos. Para usarlos, copia los ZIP de la ruta mostrada a `HOOD/mods/`, reinicia el juego y comprueba que estén activos en **MODS**. Algunos mods clásicos dependen del nombre original del ZIP; si no coinciden, solicita el archivo original al administrador. La integración con Steam Workshop aún no está implementada.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -140,13 +164,13 @@ La suite comprueba con un proyecto de Godot sintético que `override.cfg` selecc
 
 <!-- coderabbit-ai-generated-section:v1:eb3158b6e8af65ae40b1a77e995ac99eac658425b8fc96f3f2f700e755d43bc1 -->
 
-Este flujo requiere Windows Sandbox habilitado, el lanzador de Python 3 en el equipo anfitrión y una instalación de Steam y HOOD dentro del Sandbox. El cliente principal conserva sus mods y datos locales.
+<!-- coderabbit-ai-generated:v1 -->
 
-1. En **SERVERS**, elige el servidor y pulsa **Download**. El cliente verifica los ZIP y los guarda por servidor y versión. Si sus mods activos ya coinciden, entra normalmente. Si no coinciden y hay ZIP verificados, abre Windows Sandbox y cierra el cliente principal después de solicitar el arranque de la instancia.
-2. Dentro del Sandbox, instala Steam y HOOD, inicia sesión y desactiva Steam Cloud para HOOD si está disponible. No abras el juego todavía. Confirma que la instalación está lista en el asistente. Si HOOD está en la biblioteca principal de Steam, el asistente encuentra su carpeta; para otra biblioteca te pide la ruta.
-3. El asistente instala los mods en el invitado y abre HOOD con Steam. Cuando aparezca el menú, el cliente comprueba que los mods activos coinciden con los requisitos seleccionados y hace un solo intento de conexión. Si un mod falta, está bloqueado o no coincide, se queda en el menú. Lee el aviso de **MODS** y revisa el servidor antes de volver a intentar.
+<!-- coderabbit-ai-generated-section:v1:31c0db739831f6e8b8dbd378d2ee0d107490a82d1cffba12950c340359da1c9f -->
 
-El Sandbox solo recibe un paquete de solo lectura con el ModLoader, los ZIP y el destino. Usa servidores y mods de confianza: el invitado tiene red y los mods pueden acceder a datos de su propia sesión de Steam. El servidor debe anunciar una IP accesible desde el invitado; un directorio local que anuncie `127.0.0.1` no sirve para este flujo. Al cerrar el Sandbox se pierde la instalación del invitado. El arranque completo con HOOD y Steam sigue pendiente de prueba en Windows.
+La herramienta experimental de Sandbox solo se inicia mediante un comando explícito: el navegador ya no la abre ni instala mods al conectar. Requiere Windows Sandbox, Python 3 y una instalación de Steam y HOOD dentro del invitado. El asistente instala los mods en el invitado después de la confirmación; el cliente principal conserva sus archivos. El arranque completo con HOOD y Steam sigue pendiente de prueba en Windows.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Para preparar o abrir un Sandbox desde una generación existente sin elegir destino en el navegador, también puedes ejecutar:
 
