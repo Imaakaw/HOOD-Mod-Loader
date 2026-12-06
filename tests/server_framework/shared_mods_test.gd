@@ -1,0 +1,104 @@
+extends SceneTree
+
+const CorePatches := preload("res://hood_modloader/core_patches.gd")
+const Patcher := preload("res://hood_modloader/script_patcher.gd")
+const ServerLaunch := preload("res://hood_modloader/server_launch.gd")
+const ServerDownloads := preload("res://hood_modloader/server_downloads.gd")
+
+
+class TestUI:
+	func add_menu_button(_label, _callback, _owner, _force, _anchor) -> void: pass
+	func on_node(_type, _callback) -> void: pass
+	func window(_id, _title, _build, _settings) -> void: pass
+
+
+class TestHood:
+	var ui := TestUI.new()
+
+
+class TestLoader extends Node:
+	var hood := TestHood.new()
+	func log_info(_message: String) -> void: pass
+	func tr_text(message: String) -> String: return message
+
+
+func _initialize() -> void:
+	call_deferred("run")
+
+
+func run() -> void:
+	var loader_script := load("res://hood_modloader/mod_loader.gd") as Script
+	assert(loader_script != null and loader_script.can_instantiate())
+	var args := PackedStringArray(["--hood-server", "--hood-server-dir=/srv/hood"])
+	assert(ServerLaunch.requested(args))
+	assert(not ServerLaunch.requested(PackedStringArray(["--hood-server-dir=/srv/hood"])))
+	assert(ServerLaunch.mods_dir(args, "/game") == "/srv/hood/mods")
+	assert(ServerLaunch.mods_dir(PackedStringArray(["--hood-server"]), "/game") == "/game/server_mods")
+
+	# Apply the actual patch definitions to a quest catalog fixture.
+	var source := "extends RefCounted\nconst QUESTS: Array[Dictionary] = [{\"id\": \"intro\"}]\n"
+	for dedicated in [false, true]:
+		var patched := source
+		for patch in CorePatches.list(dedicated):
+			if patch["script"] == CorePatches.QUEST_CATALOG:
+				var result := Patcher.apply_patch(patched, patch)
+				assert(result["ok"])
+				patched = result["source"]
+		var script := GDScript.new()
+		script.source_code = patched
+		assert(script.reload() == OK)
+		assert(script.QUESTS.size() == (0 if dedicated else 1))
+
+	# Exercise the real patch pack build against an external dedicated cache.
+	var path := "res://quest_test_fixture.gd"
+	var fixture := FileAccess.open(path, FileAccess.WRITE)
+	fixture.store_string(source)
+	fixture.close()
+	var patches: Array = []
+	for patch in CorePatches.list(true):
+		if patch["script"] == CorePatches.QUEST_CATALOG:
+			var row: Dictionary = patch.duplicate()
+			row["script"] = path
+			patches.append(row)
+	var patcher := Patcher.new()
+	patcher.cache_dir = ProjectSettings.globalize_path("user://dedicated_cache")
+	assert(patcher.build_and_mount(patches, "dedicated-test"))
+	assert(patcher.failed.is_empty())
+	assert(FileAccess.file_exists("user://dedicated_cache/hood_patches.pck"))
+	assert(not FileAccess.file_exists("user://hood_cache/hood_patches.pck"))
+	var catalog := load(path) as Script
+	assert(catalog.QUESTS.is_empty())
+
+	var base := OS.get_environment("HOOD_TEST_DIRECTORY")
+	var sha := OS.get_environment("HOOD_TEST_ARCHIVE_HASH")
+	var downloader := ServerDownloads.new()
+	root.add_child(downloader)
+	var downloaded := await downloader.prepare(base, "published")
+	assert(downloaded["ok"] and downloaded["count"] == 1, str(downloaded))
+	var cached := String(downloaded["folder"]).path_join(sha + ".zip")
+	assert(FileAccess.get_sha256(cached) == sha)
+	assert(not DirAccess.dir_exists_absolute("user://mods"))
+	var again := await downloader.prepare(base, "published")
+	assert(again["ok"] and again["folder"] == downloaded["folder"])
+	assert(not (await downloader.prepare(base, "legacy"))["ok"])
+	assert(not (await downloader.prepare(base, "../published"))["ok"])
+
+	# The fixture deliberately advertises one checksum and returns different bytes.
+	var bad_base := OS.get_environment("HOOD_TEST_BAD_DIRECTORY")
+	var bad := await downloader.prepare(bad_base, "published")
+	assert(not bad["ok"] and String(bad["error"]).contains("SHA-256"), str(bad))
+	var loader := TestLoader.new()
+	root.add_child(loader)
+	var browser = load("res://hood_modloader/server_browser.gd").new(loader)
+	var net := root.get_node("Net")
+	await browser._join_public("127.0.0.1", 27015, "published", true, bad_base)
+	assert(net.joins.is_empty())
+	await browser._join_public("127.0.0.1", 27015, "published", true, base)
+	assert(net.joins.size() == 1)
+	await browser._join_public("127.0.0.1", 27016, "legacy", false, "")
+	assert(net.joins.size() == 2)
+	browser = null
+	loader.queue_free()
+	await process_frame
+	print("PASS: dedicated launch and quest catalog, real mod download, cache and checksum rejection")
+	quit()

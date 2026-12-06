@@ -101,8 +101,8 @@ static func zip_pack_name(zip_path: String) -> String:
 
 ## Unpacks a downloaded zip to user://hood_mods/unpacked/<name>/ unless it is already there (same zip).
 ## Returns the folder, or "" if it wasn't unpacked. `guard_scan` runs first and returns false to stop.
-static func unpack(zip_path: String, guard_scan: Callable, log_error: Callable) -> String:
-	var dest := UNPACKED.path_join(unpacked_name(zip_path))
+static func unpack(zip_path: String, guard_scan: Callable, log_error: Callable, unpacked_root := UNPACKED) -> String:
+	var dest := unpacked_root.path_join(unpacked_name(zip_path, unpacked_root != UNPACKED))
 	var stamp := "%d:%d" % [FileAccess.get_modified_time(zip_path), _size(zip_path)]
 	if FileAccess.file_exists(dest.path_join(STAMP)) and FileAccess.get_file_as_string(dest.path_join(STAMP)) == stamp:
 		return dest
@@ -135,16 +135,18 @@ static func unpack(zip_path: String, guard_scan: Callable, log_error: Callable) 
 	return dest
 
 
-static func unpacked_name(zip_path: String) -> String:
+static func unpacked_name(zip_path: String, scoped := false) -> String:
+	if scoped:
+		return zip_path.sha256_text()
 	var n := Classic._slug(zip_path.get_file().get_basename())
 	return n if n != "" else "mod"
 
 
 ## Removes unpacked folders whose zip is gone. `keep` = names still in use.
-static func clean_unpacked(keep: Dictionary) -> void:
-	for d in DirAccess.get_directories_at(UNPACKED):
+static func clean_unpacked(keep: Dictionary, unpacked_root := UNPACKED) -> void:
+	for d in DirAccess.get_directories_at(unpacked_root):
 		if not keep.has(d):
-			_rmtree(UNPACKED.path_join(d))
+			_rmtree(unpacked_root.path_join(d))
 
 
 ## Every file a folder holds (relative paths), skipping tool folders.

@@ -2,6 +2,7 @@ extends Node
 ## Starts an explicit headless ENet server and posts periodic heartbeats to a self-hosted directory.
 ## This is opt-in through --hood-server; ordinary game launches never become public servers.
 
+const ServerLaunch := preload("res://hood_modloader/server_launch.gd")
 const ServerFramework := preload("res://hood_modloader/server_framework.gd")
 const CONFIG_NAME := "hood_server.cfg"
 const SLOT_STATE := "user://hood_mods/server_slots.json"
@@ -84,23 +85,13 @@ func _ready() -> void:
 
 
 func launch_requested() -> bool:
-	var args := OS.get_cmdline_args()
-	args.append_array(OS.get_cmdline_user_args())
-	return args.has("--hood-server")
+	return ServerLaunch.requested(OS.get_cmdline_args() + OS.get_cmdline_user_args())
 
 
 func _requested_server_files_dir() -> String:
-	var args := OS.get_cmdline_args()
-	args.append_array(OS.get_cmdline_user_args())
-	var prefix := "--hood-server-dir="
-	for argument in args:
-		var value := String(argument)
-		if not value.begins_with(prefix):
-			continue
-		var requested := value.substr(prefix.length()).strip_edges()
-		if not requested.is_empty():
-			return requested.simplify_path()
-	return OS.get_executable_path().get_base_dir()
+	return ServerLaunch.files_dir(OS.get_cmdline_args() + OS.get_cmdline_user_args(),
+		OS.get_executable_path().get_base_dir())
+
 
 func start_if_requested() -> bool:
 	if not launch_requested():
@@ -305,6 +296,7 @@ func _send_heartbeat() -> void:
 		"game_version": String(ProjectSettings.get_setting("application/config/version", "")),
 		"loader_version": String(HoodModLoader.VERSION),
 		"fingerprint": String(HoodModLoader.get_fingerprint()),
+		"shared_mods": _config.get_value("directory", "shared_mods", false) == true,
 	}
 	var headers := PackedStringArray([
 		"Content-Type: application/json",

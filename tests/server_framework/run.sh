@@ -8,6 +8,11 @@ trap 'rm -rf "$test_dir"' EXIT
 cp "$root_dir"/tests/server_framework/*.gd "$root_dir"/tests/server_framework/project.godot "$test_dir/"
 mkdir -p "$test_dir/hood_modloader"
 cp "$root_dir/hood_modloader/server_mode.gd" "$root_dir/hood_modloader/server_framework.gd" "$root_dir/hood_modloader/net_sync.gd" "$test_dir/hood_modloader/"
+cp "$root_dir"/hood_modloader/{server_launch,server_downloads,server_browser,core_patches,script_patcher,gdc_source,mod_loader,classic_mods}.gd "$test_dir/hood_modloader/"
+mkdir -p "$test_dir/hood_modloader/compat/gml" "$test_dir/hood_modloader/security"
+cp "$root_dir"/hood_modloader/compat/{universal,overlay}.gd "$test_dir/hood_modloader/compat/"
+cp "$root_dir"/hood_modloader/compat/gml/{bridge,gml}.gd "$test_dir/hood_modloader/compat/gml/"
+cp "$root_dir/hood_modloader/security/mod_guard.gd" "$test_dir/hood_modloader/security/"
 cp "$root_dir/hood server/hood_server.example.cfg" "$test_dir/"
 "$godot_bin" --headless --path "$test_dir" --editor --quit > "$test_dir/import.log" 2>&1 || { cat "$test_dir/import.log"; exit 1; }
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/import.log"; then exit 1; fi
@@ -25,3 +30,5 @@ grep -q '^PASS: ENet peer ready, dedicated marker RPC and disconnect$' "$test_di
 cat "$test_dir/sync.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/sync.log"; then exit 1; fi
 grep -q '^PASS: ENet handshake, mod messages, late shared state, payload limits and session cleanup$' "$test_dir/sync.log"
+
+python3 "$root_dir/tests/server_framework/directory_test.py" "$root_dir" "$test_dir" "$(command -v "$godot_bin")"
