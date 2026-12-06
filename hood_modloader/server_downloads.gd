@@ -15,7 +15,7 @@ func _init() -> void:
 	accept_gzip = false
 
 
-## Returns {ok, count, folder} or {ok: false, error}. It does not install or execute packages.
+## Returns {ok, count, folder, generation} or {ok: false, error}. It does not install or execute packages.
 func prepare(base: String, server_id: String) -> Dictionary:
 	var id_pattern := RegEx.create_from_string("^[A-Za-z0-9_-]{1,64}$")
 	var hash_pattern := RegEx.create_from_string("^[a-f0-9]{64}$")
@@ -70,7 +70,48 @@ func prepare(base: String, server_id: String) -> Dictionary:
 		if not _matches(temporary, sizes[hash], hash) or DirAccess.rename_absolute(temporary, destination) != OK:
 			DirAccess.remove_absolute(temporary)
 			return _error("Could not save the verified server mod")
-	return {"ok": true, "count": sizes.size(), "folder": folder}
+	var generation := ""
+	if not sizes.is_empty():
+		generation = _record_generation(folder, base, server_id, sizes)
+		if generation == "":
+			return _error("Could not record the verified server mod list")
+	return {"ok": true, "count": sizes.size(), "folder": folder, "generation": generation}
+
+
+## Persist a content-addressed snapshot only after every cached ZIP is verified.
+## It contains no credentials and is not an authorization to run downloaded code.
+static func _record_generation(folder: String, base: String, server_id: String, sizes: Dictionary) -> String:
+	var hashes := sizes.keys()
+	hashes.sort()
+	var packages: Array = []
+	for hash: String in hashes:
+		var size: int = sizes[hash]
+		if not _matches(folder.path_join(hash + ".zip"), size, hash):
+			return ""
+		packages.append({"sha256": hash, "size": size})
+	var record := {"schema_version": 1, "directory_sha256": base.sha256_text(),
+		"server_id": server_id, "packages": packages}
+	var encoded := JSON.stringify(record)
+	var record_dir := folder.path_join("generations")
+	if DirAccess.make_dir_recursive_absolute(record_dir) != OK:
+		return ""
+	var destination := record_dir.path_join(encoded.sha256_text() + ".json")
+	if FileAccess.file_exists(destination):
+		return destination if FileAccess.get_file_as_string(destination) == encoded else ""
+	var temporary := destination + "." + Crypto.new().generate_random_bytes(8).hex_encode() + ".part"
+	var file := FileAccess.open(temporary, FileAccess.WRITE)
+	if file == null:
+		return ""
+	file.store_string(encoded)
+	var error := file.get_error()
+	file.close()
+	if error != OK or FileAccess.get_file_as_string(temporary) != encoded:
+		DirAccess.remove_absolute(temporary)
+		return ""
+	if DirAccess.rename_absolute(temporary, destination) != OK:
+		DirAccess.remove_absolute(temporary)
+		return ""
+	return destination
 
 
 func _request_bytes(url: String, limit: int) -> Dictionary:

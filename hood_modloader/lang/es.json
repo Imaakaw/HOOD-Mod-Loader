@@ -16,6 +16,7 @@
   "The shared ZIP files exceed the 64 MiB total limit.": "Los ZIP compartidos superan el límite total de 64 MiB.",
   "Server mods are unavailable. Check the server console and shared folder.": "Los mods no están disponibles. Revisa la consola y la carpeta compartida del servidor.",
   "Could not read the server mod manifest.": "No se pudo leer la lista de mods del servidor.",
+  "Could not record the verified server mod list": "No se pudo guardar la lista verificada de mods del servidor.",
   "MODS": "MODS",
   "Mods": "Mods",
   "No mods installed. Put them in the mods folder.": "No hay mods instalados. Ponlos en la carpeta mods.",

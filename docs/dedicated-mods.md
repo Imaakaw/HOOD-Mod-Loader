@@ -60,7 +60,13 @@ El directorio y el servidor deben anunciar `mod_requirements` para comprobar ver
 
 Se admiten hasta 16 ZIP, de hasta 16 MiB cada uno y 64 MiB en total. Los nombres deben empezar por una letra o número y contener solo letras ASCII, números, puntos, guiones o guiones bajos. Si un ZIP tiene un nombre inválido, está vacío o supera los límites, el directorio rechaza la lista y muestra el motivo en la consola; renómbralo o retíralo antes de conectar.
 
-<!-- /coderabbit-ai-generated:v1 --> El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://hood_mods/server_downloads/`. Si un archivo no coincide o el directorio falla, no se intenta la conexión desde esa entrada. Las conexiones directas por IP no conocen el manifiesto.
+<!-- /coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b3b22eb49d500e7ed06d2fba9f6e04e39ad231a83b9eef223fd4dcd0946bc89d -->
+
+El navegador reutiliza archivos que coinciden en tamaño y SHA-256 en `user://hood_mods/server_downloads/`. Después de verificar todos los ZIP, guarda un registro por servidor con sus hashes y tamaños; si no puede verificar o guardar el registro, no intenta conectar. El registro prepara el trabajo de instancias y no instala ni autoriza la ejecución del código.
+
+<!-- /coderabbit-ai-generated:v1 --> Las conexiones directas por IP no conocen el manifiesto.
 
 Los ZIP se guardan sin extraerlos, instalarlos ni ejecutar sus scripts. Si el servidor exige esos mods para jugar, aún se deben instalar en un perfil de prueba de confianza según la configuración del servidor. La activación automática del código necesita un entorno de juego aislado; este cambio no lo implementa.
 
