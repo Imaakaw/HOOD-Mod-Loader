@@ -23,7 +23,13 @@ Mueve o copia los mods que quieras usar al dedicado y reinícialo. El loader sig
 3. Pon los ZIP que quieras compartir en la carpeta indicada por el lanzador: normalmente `mods/shared/` junto a `hood_server.cfg`; si el servidor y `HOOD.exe` están en la misma carpeta, usa `server_mods/shared/`. Reinicia el dedicado para que cargue los cambios.
 4. En HOOD abre **SERVERS**, selecciona **Directory URL**, escribe `http://127.0.0.1:8790` y pulsa **REFRESH**. Entra al servidor que aparece y acepta la descarga. El directorio usa un token temporal y lee directamente la carpeta compartida; no hace falta duplicar los ZIP en otra máquina.
 
-Esta dirección solo funciona para un cliente en la misma computadora. La prueba con el juego real y Windows está pendiente. El archivo descargado sigue en caché: no se instala ni se ejecuta automáticamente. El juego y Steam deben poder ejecutarse en la máquina. El puerto 8790 debe estar libre. Para detener el servidor y guardar el mundo, pulsa **Apagar** en el panel o usa Ctrl+C en el lanzador. Usa un entorno de prueba y una partida de prueba: los guardados nativos aún no están aislados.
+Esta dirección solo funciona para un cliente en la misma computadora. La prueba con el juego real y Windows está pendiente. El archivo descargado sigue en caché: no se instala ni se ejecuta automáticamente. El juego y Steam deben poder ejecutarse en la máquina. El puerto 8790 debe estar libre. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3ba7d76ae2563ebc2b6012a1714e50c419fbf11b3242be6b4c2b519b513cef95 -->
+
+Para solicitar el guardado y apagado, pulsa **Apagar** en el panel; comprueba que el proceso haya terminado antes de cerrar la ventana.
+
+<!-- /coderabbit-ai-generated:v1 --> Usa un entorno de prueba y una partida de prueba: los guardados nativos aún no están aislados.
 
 ## Descarga desde el listado
 
