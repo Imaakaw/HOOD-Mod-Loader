@@ -3,10 +3,13 @@ extends RefCounted
 
 const ServerDownloads := preload("res://hood_modloader/server_downloads.gd")
 const ServerDirectory := preload("res://hood_modloader/server_directory.gd")
+const SandboxLaunch := preload("res://hood_modloader/sandbox_launch.gd")
 const NetSync := preload("res://hood_modloader/net_sync.gd")
 const FILE := "user://hood_mods/servers.json"
 const DIRECTORY_FILE := "user://hood_mods/server_directory_url.txt"
 const WINDOW := &"hood_servers"
+const UNKNOWN_MODS := "Mods were downloaded but their active versions cannot be checked."
+const DIFFERENT_MODS := "Mods were downloaded but are not active or do not match."
 
 var loader
 var hood
@@ -31,6 +34,7 @@ var _downloads: ServerDownloads
 var _join_pending := false
 var _public_servers: Array = []
 var _wide_layout := true
+var _isolated_destination: Dictionary = {}
 
 
 func _init(core) -> void:
@@ -49,7 +53,16 @@ func _init(core) -> void:
 	var browser_width := minf(viewport_size.x - 48.0, 880.0)
 	hood.ui.window(WINDOW, "Servers", _build, {"width": browser_width})
 	Net.connection_failed.connect(func(reason: String) -> void:
-		_say(_t("Could not connect: %s") % reason, true))
+		var message := _t("Could not connect: %s") % reason
+		if SandboxLaunch.is_guest() and not is_instance_valid(_status):
+			hood.ui.toast(message, 2, 8.0)
+		else:
+			_say(message, true))
+	if SandboxLaunch.is_guest():
+		loader.mods_loaded.connect(func(_mods: Array) -> void:
+			_isolated_destination = SandboxLaunch.take_destination(loader.game_dir)
+			if not _isolated_destination.is_empty():
+				hood.ui.on_node("MainMenu", _on_isolated_menu), CONNECT_ONE_SHOT)
 
 
 # An extra native row makes the menu taller than the game's screen. Compact
@@ -526,6 +539,8 @@ func _join_public(address: String, port: int, id: String, has_downloads: bool, b
 	dialog.name = "HoodServerModDownload"
 	dialog.title = _t("Download server mods?")
 	dialog.dialog_text = _t("Download the server mods? Downloaded files are not installed yet.")
+	if OS.get_name() == "Windows" and not SandboxLaunch.is_guest():
+		dialog.dialog_text = _t("Download server mods? If needed, HOOD will open Windows Sandbox with networking. Continue only if you trust this server.")
 	dialog.ok_button_text = _t("Download")
 	dialog.cancel_button_text = _t("Cancel")
 	loader.add_child(dialog)
@@ -541,57 +556,118 @@ func _join_public(address: String, port: int, id: String, has_downloads: bool, b
 func _download_and_join(address: String, port: int, id: String, base: String, requirements = null) -> void:
 	_say(_t("Downloading shared server mods…"), false)
 	var result: Dictionary = await _downloads.prepare(base, id)
-	_join_pending = false
 	if not result["ok"]:
+		_join_pending = false
 		_say(_t(result["error"]), true)
 		return
 	if int(result["count"]) > 0:
 		loader.log_info("Verified shared server archives: " + ProjectSettings.globalize_path(result["folder"]))
 	var problem := _requirements_problem(requirements, int(result["count"]))
+	if problem == DIFFERENT_MODS and int(result["count"]) > 0 and OS.get_name() == "Windows" and not SandboxLaunch.is_guest():
+		if not _valid_isolated_endpoint(address, port):
+			_join_pending = false
+			_say(_t("Use a server address reachable from Windows Sandbox. Loopback addresses stay inside the Sandbox."), true)
+			return
+		_say(_t("Starting Windows Sandbox…"), false)
+		var launched := await SandboxLaunch.launch(loader.game_dir, result["instance"], {
+			"server_id": id, "address": address, "port": port, "requirements": requirements,
+		}, loader.get_tree())
+		_join_pending = false
+		if launched["ok"]:
+			# Close the original client only after the helper requests Sandbox startup.
+			loader.get_tree().quit()
+		else:
+			loader.log_info("Windows Sandbox launch failed: " + str(launched.get("details", "")))
+			_say(_t(launched["message"]), true)
+		return
+	_join_pending = false
 	if problem != "":
 		_say(_t(problem), true)
 		return
 	_join(address, port)
 
 
+func _on_isolated_menu(menu: Node) -> void:
+	if menu is CanvasItem and not menu.is_visible_in_tree():
+		if not menu.visibility_changed.is_connected(_on_isolated_visibility.bind(menu)):
+			menu.visibility_changed.connect(_on_isolated_visibility.bind(menu))
+		return
+	_on_isolated_visibility.call_deferred(menu)
+
+
+func _on_isolated_visibility(menu: Node) -> void:
+	if not is_instance_valid(menu) or (menu is CanvasItem and not menu.is_visible_in_tree()):
+		return
+	var destination := _isolated_destination
+	_isolated_destination = {}
+	if destination.is_empty():
+		return
+	var problem := _join_isolated(destination)
+	if problem != "":
+		hood.ui.toast(_t(problem), 2, 8.0)
+
+
+# A guest must have actually loaded the server's required mods before joining.
+func _join_isolated(destination: Dictionary) -> String:
+	var address = destination.get("address")
+	var port = destination.get("port")
+	if not address is String or not (port is int or port is float) or port < 1 or port > 65535 or port != int(port):
+		return "Invalid isolated server destination."
+	if not _valid_isolated_endpoint(address, int(port)):
+		return "Invalid isolated server destination."
+	var problem := _requirements_problem(destination.get("requirements"))
+	if problem != "":
+		return problem
+	if not _join(address, int(port)):
+		return "The isolated client could not connect. Open SERVERS to try again."
+	return ""
+
+
+static func _valid_isolated_endpoint(address: String, port: int) -> bool:
+	return port >= 1 and port <= 65535 and address.is_valid_ip_address() \
+		and not address.begins_with("127.") and address != "::1" and not address.contains("%")
+
+
 func _requirements_problem(requirements: Variant, archive_count := 1) -> String:
 	if not requirements is Dictionary or requirements.get("protocol") != 1 or not requirements.get("mods") is Dictionary:
-		return "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet."
+		return UNKNOWN_MODS
 	var remote: Dictionary = requirements["mods"]
 	if remote.size() > 64 or loader.net == null:
-		return "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet."
+		return UNKNOWN_MODS
 	var required_count := 0
 	var hash_pattern := RegEx.create_from_string("^[a-f0-9]{16}$")
 	for id in remote:
 		var row = remote[id]
 		if not id is String or id.is_empty() or id.length() > 64 or not row is Dictionary \
 				or not row.get("version") is String or not row.get("hash") is String or not row.get("mp") is String:
-			return "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet."
+			return UNKNOWN_MODS
 		if row["mp"] != "local":
 			required_count += 1
 			if hash_pattern.search(row["hash"]) == null:
-				return "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet."
+				return UNKNOWN_MODS
 	if required_count == 0 and archive_count > 0:
-		return "Mods were downloaded but their active versions cannot be checked. Automatic installation is not available yet."
+		return UNKNOWN_MODS
 	var difference := NetSync.diff({"mods": remote}, loader.net.my_info())
 	if not NetSync.diff_is_empty(difference):
-		return "Mods were downloaded but are not active or do not match. Automatic installation is not available yet."
+		return DIFFERENT_MODS
 	return ""
 
 
-func _join(address: String, port: int) -> void:
+func _join(address: String, port: int) -> bool:
 	if _join_pending:
-		return
+		return false
 	address = address.strip_edges()
 	if address == "":
 		_say(_t("Enter an address first."), true)
-		return
+		return false
 	var who := String(GameConfig.player_name).strip_edges()
 	if who == "":
 		who = "Tenant"
 	_say(_t("Connecting to %s...") % _endpoint(address, port), false)
 	if not Net.join_game(address, port, who):
 		_say(_t("Could not connect: %s") % Net.last_error, true)
+		return false
+	return true
 
 
 func _say(text: String, bad: bool) -> void:

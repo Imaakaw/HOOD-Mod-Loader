@@ -342,6 +342,35 @@ func run() -> void:
 	assert(net.joins.size() == 1 and browser._status.text.contains("cannot be checked"))
 	browser._join_public("127.0.0.1", 27016, "legacy", false, "")
 	assert(net.joins.size() == 2)
+	var bridge := preload("res://hood_modloader/sandbox_launch.gd")
+	var isolated_game := "user://isolated-game"
+	assert(DirAccess.make_dir_recursive_absolute(isolated_game) == OK)
+	var ticket := FileAccess.open(isolated_game.path_join(bridge.JOIN_FILE), FileAccess.WRITE)
+	ticket.store_string(JSON.stringify({"address": "192.0.2.10", "port": 27015, "requirements": requirements}))
+	ticket.close()
+	var destination: Dictionary = bridge.take_destination(isolated_game)
+	assert(not destination.is_empty())
+	assert(bridge.take_destination(isolated_game).is_empty())
+	assert(browser._join_isolated(destination).contains("do not match"))
+	assert(net.joins.size() == 2)
+	loader.net.mods = requirements["mods"].duplicate(true)
+	assert(browser._join_isolated({"address": "127.0.0.1", "port": 27015, "requirements": requirements}) != "")
+	assert(net.joins.size() == 2)
+	var menu := Control.new()
+	menu.hide()
+	root.add_child(menu)
+	browser._isolated_destination = destination
+	browser._on_isolated_menu(menu)
+	await process_frame
+	assert(net.joins.size() == 2)
+	menu.show()
+	await process_frame
+	assert(net.joins.size() == 3 and net.joins.back()[0] == "192.0.2.10" and net.joins.back()[1] == 27015)
+	menu.hide()
+	menu.show()
+	await process_frame
+	assert(net.joins.size() == 3)
+	menu.free()
 	browser = null
 	loader.queue_free()
 	await process_frame

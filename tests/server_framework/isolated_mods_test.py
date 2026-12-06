@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,9 @@ from unittest import mock
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
-TOOL = Path(__file__).resolve().parents[2] / "tools/isolated_mods.py"
+REPO = Path(__file__).resolve().parents[2]
+TOOL = REPO / "tools/isolated_mods.py"
+INSTALLED_TOOL = REPO / "hood_modloader/sandbox/isolated_mods.py"
 
 
 class IsolatedModsTest(unittest.TestCase):
@@ -32,7 +35,7 @@ class IsolatedModsTest(unittest.TestCase):
             archive.writestr("mod.json", '{"id":"test"}')
         self.zip = blob.getvalue()
         sha = hashlib.sha256(self.zip).hexdigest()
-        manifest = json.dumps({"schema_version": 1, "packages": [{"sha256": sha, "size": len(self.zip)}]}).encode()
+        manifest = json.dumps({"schema_version": 1, "server_id": "test-server", "packages": [{"sha256": sha, "size": len(self.zip)}]}).encode()
         self.generation = self.root / hashlib.sha256(manifest).hexdigest()
         (self.generation / "mods").mkdir(parents=True)
         (self.generation / "manifest.json").write_bytes(manifest)
@@ -79,9 +82,46 @@ class IsolatedModsTest(unittest.TestCase):
         self.assertEqual(len(tree.findall("./MappedFolders/MappedFolder")), 1)
         self.assertEqual(self.sentinel.read_text(), "my save")
 
+    def test_installed_tool_creates_ticket_for_selected_server_only(self):
+        install = self.root / "Steam library" / "HOOD"
+        install.mkdir(parents=True)
+        shutil.copytree(REPO / "hood_modloader", install / "hood_modloader")
+        (install / "override.cfg").write_text("personal autoload")
+        request = self.root / "request.json"
+        destination = {"server_id": "test-server", "address": "192.0.2.10", "port": 27015,
+                       "requirements": {"protocol": 1, "mods": {"required": {
+                           "version": "1", "hash": "1234567890abcdef", "mp": "required"}}}}
+        request.write_text(json.dumps(destination))
+        cmd = [sys.executable, "-I", str(install / "hood_modloader/sandbox/isolated_mods.py"),
+               str(self.generation), "--output", str(self.output), "--network", "--automate",
+               "--join-request", str(request)]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = Path(result.stdout.strip()).parent / "input"
+        self.assertEqual(json.loads((payload / "join.json").read_text()), destination)
+        self.assertNotIn("personal autoload", (payload / "override.cfg").read_text())
+        original = list(self.output.iterdir())
+        for bad_fields, message in [
+            ({"server_id": "other-server"}, "different server"),
+            ({"address": "127.0.0.1"}, "not reachable"),
+            ({"address": "::ffff:127.0.0.1"}, "not reachable"),
+            ({"port": 65536}, "Invalid server port"),
+        ]:
+            request.write_text(json.dumps(destination | bad_fields))
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(message, result.stderr)
+            self.assertEqual(list(self.output.iterdir()), original)
+        nested = install / "hood_modloader"
+        result = subprocess.run(cmd + ["--output", str(nested)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("outside the loader", result.stderr)
+        self.assertEqual(list(nested.glob("hood-sandbox-*")), [])
+        self.assertEqual((install / "override.cfg").read_text(), "personal autoload")
+
     def test_launch_uses_fixed_executable_without_shell(self):
         sys.dont_write_bytecode = True
-        spec = importlib.util.spec_from_file_location("isolated_mods", TOOL)
+        spec = importlib.util.spec_from_file_location("isolated_mods", INSTALLED_TOOL)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         config = self.output / "HOOD.wsb"
@@ -93,7 +133,9 @@ class IsolatedModsTest(unittest.TestCase):
              mock.patch.object(module.os, "environ", {"SystemRoot": str(windows)}), \
              mock.patch.object(module.subprocess, "Popen") as start:
             module.launch(config)
-            start.assert_called_once_with([str(executable), str(config)], close_fds=True)
+            start.assert_called_once_with([str(executable), str(config)], close_fds=True,
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL)
 
     def test_corrupt_archive_leaves_no_output(self):
         self.archive.write_bytes(self.zip[::-1])

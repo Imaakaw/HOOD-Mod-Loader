@@ -24,12 +24,17 @@ if (Get-Process -Name 'HOOD' -ErrorAction SilentlyContinue) {
     throw 'Close HOOD in the Sandbox before installing mods.'
 }
 $entries = @('override.cfg', 'hood_modloader', 'mods')
+$joinName = 'hood_sandbox_join.json'
 $existing = @(Get-ChildItem -LiteralPath $game.FullName -Force |
-    Where-Object { $_.Name -in $entries })
+    Where-Object { $_.Name -in $entries -or $_.Name -eq $joinName })
 if ($existing.Count -ne 0) {
     throw 'Use a clean HOOD installation in this Sandbox session.'
 }
 foreach ($name in $entries) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $game.FullName -Recurse
+}
+$joinSource = Join-Path $PSScriptRoot 'join.json'
+if (Test-Path -LiteralPath $joinSource -PathType Leaf) {
+    Copy-Item -LiteralPath $joinSource -Destination (Join-Path $game.FullName $joinName)
 }
 Write-Output 'Mods installed in this Sandbox session. Start HOOD from Steam in this session.'
