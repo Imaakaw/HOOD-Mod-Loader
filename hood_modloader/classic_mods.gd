@@ -21,6 +21,7 @@ const PROTECTED_FILES := ["override.cfg", "hood.exe", "hood.pck", "hood.console.
 const DOC_EXT := ["md", "txt"]   # readmes / changelogs next to override.cfg stay in the mod folder
 const AUTOLOAD_SECTIONS := ["autoload_prepend", "autoload"]
 const SKIP_SECTIONS := ["autoload_prepend", "autoload", "editor_plugins", "editor"]
+const ModGuard := preload("res://hood_modloader/security/mod_guard.gd")
 
 
 ## A classic mod's manifest (a folder with its own override.cfg), or {}.
@@ -251,7 +252,10 @@ static func _res_roots(dir: String) -> Dictionary:
 		checked += 1
 		if checked > 200:
 			break
-		for m in re.search_all(FileAccess.get_file_as_string(dir.path_join(rel))):
+		var bytes := FileAccess.get_file_as_bytes(dir.path_join(rel))
+		if not ModGuard._valid_utf8(bytes):
+			continue
+		for m in re.search_all(bytes.get_string_from_utf8()):
 			out[m.get_string(1)] = true
 	return out
 

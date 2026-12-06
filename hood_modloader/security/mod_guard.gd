@@ -112,7 +112,8 @@ static func zip_manifest(zip_path: String) -> Dictionary:
 	var out := {}
 	for rel in zr.get_files():
 		if rel.get_file() == "mod.json":
-			var parsed = JSON.parse_string(zr.read_file(rel).get_string_from_utf8())
+			var bytes := zr.read_file(rel)
+			var parsed = JSON.parse_string(bytes.get_string_from_utf8()) if _valid_utf8(bytes) else null
 			if parsed is Dictionary:
 				out = parsed
 			break
@@ -175,13 +176,24 @@ static func _scan_file(rel: String, bytes: PackedByteArray, findings: Array) -> 
 			# Preserve ASCII signatures in binary/unknown files. Code-bearing text with an invalid
 			# encoding is also held for review, since the scanner cannot reliably interpret it.
 			if ext in CODE_TEXT_EXT:
-				findings.append({"perm": "hidden_code", "file": rel, "line": 0, "text": "code or configuration is not valid UTF-8"})
+				var hint := "UTF-16 detected; save this file as UTF-8 and reload the mod" if is_utf16(bytes) else "code or configuration is not valid UTF-8"
+				findings.append({"perm": "hidden_code", "file": rel, "line": 0, "text": hint})
 			text = bytes.get_string_from_ascii()
 		else:
 			text = bytes.get_string_from_utf8()
 		if ext == "json":
 			text = _json_code(text)
 	_scan_code(rel, text, findings)
+
+
+## Only identify UTF-16 with a BOM. UTF-32 has an overlapping little-endian prefix.
+static func is_utf16(bytes: PackedByteArray) -> bool:
+	if bytes.size() < 2:
+		return false
+	if bytes.size() >= 4 and ((bytes[0] == 0xff and bytes[1] == 0xfe and bytes[2] == 0 and bytes[3] == 0) \
+			or (bytes[0] == 0 and bytes[1] == 0 and bytes[2] == 0xfe and bytes[3] == 0xff)):
+		return false
+	return (bytes[0] == 0xff and bytes[1] == 0xfe) or (bytes[0] == 0xfe and bytes[1] == 0xff)
 
 
 static func _valid_utf8(bytes: PackedByteArray) -> bool:
@@ -217,11 +229,11 @@ static func _valid_utf8(bytes: PackedByteArray) -> bool:
 
 ## Patches in JSON carry GDScript inside strings: pull those strings out and scan them as code.
 static func _json_code(src: String) -> String:
-	var parsed = JSON.parse_string(src)
-	if parsed == null:
+	var parser := JSON.new()
+	if parser.parse(src) != OK or parser.data == null:
 		return src
 	var out := PackedStringArray()
-	_collect_strings(parsed, out)
+	_collect_strings(parser.data, out)
 	return "\n".join(out)
 
 
