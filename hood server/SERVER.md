@@ -16,7 +16,13 @@ El loader incluye un arranque headless ENet para Windows y un navegador SERVERS 
 1. Instala el loader en una instalación de HOOD y conserva la misma carpeta `mods` y las mismas versiones que usarán los jugadores.
 2. Ejecuta `HOOD_Server.bat` una vez. Creará `hood_server.cfg` y terminará para que puedas editarlo.
 3. Configura `directory.url` con la URL HTTPS del directorio y `directory.token` con el mismo valor de `DIRECTORY_TOKEN`. Puedes cambiar el nombre, el MOTD y el puerto. Deja `save_slot=0` para reservar automáticamente un espacio vacío.
-4. Abre el UDP del puerto elegido en el firewall del VPS. Si el servidor está detrás de NAT, reenvía ese puerto al equipo de HOOD.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:516550c71853d966f02b48af38275aedb6354bd999511708185061373da72d59 -->
+
+4. En la VPS Windows, haz clic derecho en `HOOD_Server_Firewall.bat` y elige **Ejecutar como administrador**. Usa el puerto UDP de `hood_server.cfg` o escribe otro; debe coincidir con `[server].port`. El script crea o comprueba una regla de entrada para ese puerto. Si cambias el puerto, ejecútalo otra vez: las reglas anteriores no se borran. Abre también el mismo UDP en el firewall del proveedor y, si hay NAT, reenvíalo al servidor. El panel permanece local.
+
+<!-- /coderabbit-ai-generated:v1 -->
 5. Ejecuta `HOOD_Server.bat` otra vez. El servidor publica su IP cada 25 segundos; después de apagarse, la entrada vence en un máximo de 90 segundos.
 
 Si el instalador dejó `HOOD_Server.bat.new`, detén el servidor y reemplaza el launcher anterior con ese archivo para que **Apagar** también detenga el ciclo de reinicios.
@@ -82,7 +88,13 @@ The loader includes a Windows headless ENet launcher and a SERVERS browser that 
 1. Install the loader into a HOOD installation. Keep the same `mods` folder and mod versions that players will use.
 2. Run `HOOD_Server.bat` once. It creates `hood_server.cfg` and exits so you can edit it.
 3. Set `directory.url` to the directory's HTTPS URL and `directory.token` to the same value as `DIRECTORY_TOKEN`. Set the name, MOTD, and port as needed. Leave `save_slot=0` to reserve an empty save slot automatically.
-4. Allow inbound UDP on the configured port in the VPS firewall. Forward that port to the HOOD machine if it is behind NAT.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:887fb3003c1d267099a6ccdb5618e65087611d451841cffaf54459ca54be5537 -->
+
+4. On the Windows VPS, right-click `HOOD_Server_Firewall.bat` and select **Run as administrator**. Use the UDP port from `hood_server.cfg` or enter another; it must match `[server].port`. The script creates or verifies an inbound rule for that port. Run it again after changing ports; old rules are not removed. Also allow the same UDP port in the VPS provider firewall and forward it to the server if behind NAT. The panel remains local.
+
+<!-- /coderabbit-ai-generated:v1 -->
 5. Run `HOOD_Server.bat` again. The server advertises its IP every 25 seconds; after shutdown, the entry expires within 90 seconds.
 
 If the installer created `HOOD_Server.bat.new`, stop the server and replace the old launcher with that file so **Stop** also ends the restart loop.
