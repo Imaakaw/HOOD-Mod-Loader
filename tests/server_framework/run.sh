@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Run the real dedicated server scripts in a small Godot project with game API stubs.
+set -eu
+root_dir="$(cd "$(dirname "$0")/../.." && pwd)"
+godot_bin="${GODOT_BIN:-godot}"
+test_dir="$(mktemp -d)"
+trap 'rm -rf "$test_dir"' EXIT
+cp "$root_dir"/tests/server_framework/*.gd "$root_dir"/tests/server_framework/project.godot "$test_dir/"
+mkdir -p "$test_dir/hood_modloader"
+cp "$root_dir/hood_modloader/server_mode.gd" "$root_dir/hood_modloader/server_framework.gd" "$root_dir/hood_modloader/net_sync.gd" "$test_dir/hood_modloader/"
+cp "$root_dir"/hood_modloader/{server_launch,server_downloads,server_browser,core_patches,script_patcher,gdc_source,mod_loader,classic_mods}.gd "$test_dir/hood_modloader/"
+mkdir -p "$test_dir/hood_modloader/compat/gml" "$test_dir/hood_modloader/security"
+cp "$root_dir"/hood_modloader/compat/{universal,overlay}.gd "$test_dir/hood_modloader/compat/"
+cp "$root_dir"/hood_modloader/compat/gml/{bridge,gml}.gd "$test_dir/hood_modloader/compat/gml/"
+cp "$root_dir/hood_modloader/security/mod_guard.gd" "$test_dir/hood_modloader/security/"
+cp "$root_dir/hood server/hood_server.example.cfg" "$test_dir/"
+"$godot_bin" --headless --path "$test_dir" --editor --quit > "$test_dir/import.log" 2>&1 || { cat "$test_dir/import.log"; exit 1; }
+if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/import.log"; then exit 1; fi
+"$godot_bin" --headless --path "$test_dir" --script res://test.gd --quit-after 600 > "$test_dir/test.log" 2>&1 || { cat "$test_dir/test.log"; exit 1; }
+cat "$test_dir/test.log"
+if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/test.log"; then exit 1; fi
+grep -q '^PASS: session signals, peer tracking, snapshots, disconnects and configuration$' "$test_dir/test.log"
+
+"$godot_bin" --headless --path "$test_dir" --script res://network_test.gd --quit-after 1800 > "$test_dir/network.log" 2>&1 || { cat "$test_dir/network.log"; exit 1; }
+cat "$test_dir/network.log"
+if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/network.log"; then exit 1; fi
+grep -q '^PASS: ENet peer ready, dedicated marker RPC and disconnect$' "$test_dir/network.log"
+
+"$godot_bin" --headless --path "$test_dir" --script res://sync_test.gd --quit-after 1800 > "$test_dir/sync.log" 2>&1 || { cat "$test_dir/sync.log"; exit 1; }
+cat "$test_dir/sync.log"
+if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/sync.log"; then exit 1; fi
+grep -q '^PASS: ENet handshake, mod messages, late shared state, payload limits and session cleanup$' "$test_dir/sync.log"
+
+python3 "$root_dir/tests/server_framework/directory_test.py" "$root_dir" "$test_dir" "$(command -v "$godot_bin")"
