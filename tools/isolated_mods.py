@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import os
 import stat
 import tempfile
 import xml.etree.ElementTree as ET
@@ -84,7 +86,9 @@ def stage_mods(source, destination):
         raise ValueError("Unexpected files in the generation")
 
 
-def build(generation, output, *, network=False):
+def build(generation, output, *, network=False, automate=False):
+    if automate and not network:
+        raise ValueError("Automatic startup requires network access for Steam")
     generation = generation.absolute()
     output = output.absolute()
     check_tree_path(generation)
@@ -97,7 +101,8 @@ def build(generation, output, *, network=False):
         stage_mods(generation, payload / "mods")
         copy_loader(REPO / "hood_modloader", payload / "hood_modloader")
         for file, name in [(REPO / "override.cfg", "override.cfg"),
-                           (REPO / "tools/install_isolated_mods.ps1", "Install-HoodMods.ps1")]:
+                           (REPO / "tools/install_isolated_mods.ps1", "Install-HoodMods.ps1"),
+                           (REPO / "tools/start_hood_sandbox.ps1", "Start-HoodSandbox.ps1")]:
             checked(file)
             shutil.copyfile(file, payload / name)
         config = ET.Element("Configuration")
@@ -108,6 +113,11 @@ def build(generation, output, *, network=False):
         ET.SubElement(mapping, "HostFolder").text = str(payload)
         ET.SubElement(mapping, "SandboxFolder").text = GUEST_INPUT
         ET.SubElement(mapping, "ReadOnly").text = "true"
+        if automate:
+            command = ET.SubElement(config, "LogonCommand")
+            ET.SubElement(command, "Command").text = (
+                r"powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\HoodInput\Start-HoodSandbox.ps1"
+            )
         config_path = session / "HOOD.wsb"
         ET.ElementTree(config).write(config_path, encoding="utf-8", xml_declaration=True)
         return config_path
@@ -116,14 +126,34 @@ def build(generation, output, *, network=False):
         raise
 
 
+def _on_windows():
+    return os.name == "nt"
+
+
+def launch(config_path):
+    if not _on_windows():
+        raise ValueError("Windows Sandbox can only be launched on Windows")
+    windows_dir = os.environ.get("SystemRoot")
+    if not windows_dir:
+        raise ValueError("Windows installation directory is unavailable")
+    sandbox = Path(windows_dir) / "System32" / "WindowsSandbox.exe"
+    checked(sandbox)
+    subprocess.Popen([str(sandbox), str(config_path)], close_fds=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("generation", type=Path, help="Folder containing manifest.json and verified mods")
     parser.add_argument("--output", type=Path, default=Path.cwd(), help="Existing local output directory")
     parser.add_argument("--network", action="store_true", help="Enable guest networking for Steam and multiplayer")
+    parser.add_argument("--automate", action="store_true", help="Start the guest setup helper automatically")
+    parser.add_argument("--launch", action="store_true", help="Start Windows Sandbox after creating the session")
     args = parser.parse_args()
     try:
-        print(build(args.generation, args.output, network=args.network))
+        config_path = build(args.generation, args.output, network=args.network, automate=args.automate)
+        if args.launch:
+            launch(config_path)
+        print(config_path)
     except (OSError, ValueError) as error:
         parser.exit(1, f"Could not build HOOD Sandbox session: {error}\n")
 

@@ -20,6 +20,9 @@ for ($folder = $game; $null -ne $folder; $folder = $folder.Parent) {
 if (-not (Test-Path -LiteralPath (Join-Path $game.FullName 'HOOD.exe') -PathType Leaf)) {
     throw 'Install HOOD through Steam in this session first.'
 }
+if (Get-Process -Name 'HOOD' -ErrorAction SilentlyContinue) {
+    throw 'Close HOOD in the Sandbox before installing mods.'
+}
 $entries = @('override.cfg', 'hood_modloader', 'mods')
 $existing = @(Get-ChildItem -LiteralPath $game.FullName -Force |
     Where-Object { $_.Name -in $entries })

@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import importlib.util
+from unittest import mock
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
@@ -59,10 +61,39 @@ class IsolatedModsTest(unittest.TestCase):
             self.assertEqual(tree.findtext("Networking"), "Enable" if enabled else "Disable")
             self.assertIsNone(tree.find("LogonCommand"))
             self.assertEqual({entry.name for entry in payload.iterdir()},
-                             {"override.cfg", "hood_modloader", "mods", "Install-HoodMods.ps1"})
+                             {"override.cfg", "hood_modloader", "mods", "Install-HoodMods.ps1", "Start-HoodSandbox.ps1"})
             self.assertEqual([file.name for file in (payload / "mods").iterdir()], [self.archive.name])
             self.assertEqual((payload / "mods" / self.archive.name).read_bytes(), self.zip)
             self.assertEqual(self.sentinel.read_text(), "my save")
+
+    def test_automation_requires_network_and_sets_fixed_startup_command(self):
+        bad = self.build("--automate")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertEqual(list(self.output.iterdir()), [])
+        result = self.build("--network", "--automate")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = Path(result.stdout.strip())
+        tree = ET.parse(config)
+        self.assertEqual(tree.findtext("./LogonCommand/Command"),
+                         r"powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\HoodInput\Start-HoodSandbox.ps1")
+        self.assertEqual(len(tree.findall("./MappedFolders/MappedFolder")), 1)
+        self.assertEqual(self.sentinel.read_text(), "my save")
+
+    def test_launch_uses_fixed_executable_without_shell(self):
+        sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location("isolated_mods", TOOL)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        config = self.output / "HOOD.wsb"
+        windows = self.root / "Windows"
+        executable = windows / "System32" / "WindowsSandbox.exe"
+        executable.parent.mkdir(parents=True)
+        executable.write_bytes(b"fixture")
+        with mock.patch.object(module, "_on_windows", return_value=True), \
+             mock.patch.object(module.os, "environ", {"SystemRoot": str(windows)}), \
+             mock.patch.object(module.subprocess, "Popen") as start:
+            module.launch(config)
+            start.assert_called_once_with([str(executable), str(config)], close_fds=True)
 
     def test_corrupt_archive_leaves_no_output(self):
         self.archive.write_bytes(self.zip[::-1])
