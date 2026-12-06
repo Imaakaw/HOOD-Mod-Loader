@@ -89,6 +89,7 @@ var idle_throttle := true
 var overlay_key := ""
 
 var _late_done := false
+var _profile_mods := false
 var _update_report := {}
 ## Translations from mods' lang/<locale>.json (and the loader's own): {locale: {english text: translated}}.
 var _i18n := {}
@@ -100,8 +101,10 @@ var _overlay_full := false
 
 
 func _init() -> void:
+	var boot_start := Time.get_ticks_usec()
 	game_dir = OS.get_executable_path().get_base_dir()
 	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	_profile_mods = args.has("--profile-mods")
 	dedicated_launch = ServerLaunch.requested(args)
 	if dedicated_launch:
 		_dedicated_files_dir = ServerLaunch.files_dir(args, game_dir)
@@ -122,14 +125,17 @@ func _init() -> void:
 			+ "Check this log, fix or remove the mod, and restart.")
 	else:
 		_write_text(_loader_cache.path_join("boot_marker"), "booting")
+	var phase_start := Time.get_ticks_usec()
 	_discover()
+	_log_startup_time("mod discovery and checks", phase_start)
 	if safe_mode:
 		return
-	var t0 := Time.get_ticks_msec()
+	phase_start = Time.get_ticks_usec()
 	_mount_mod_packs()
 	_patch_scripts()
+	_log_startup_time("pack mounting and patches", phase_start)
 	_start_early()
-	log_info("early phase done in %d ms" % (Time.get_ticks_msec() - t0))
+	log_info("early phase done in %.1f ms (including discovery and checks)" % _elapsed_ms(boot_start))
 
 
 func _ready() -> void:
@@ -141,6 +147,7 @@ func late_init() -> void:
 	if _late_done:
 		return
 	_late_done = true
+	var late_start := Time.get_ticks_usec()
 	_plain_window_title()
 	_plain_window_title.call_deferred()
 	if dedicated_launch and (mods_off or safe_mode):
@@ -148,7 +155,9 @@ func late_init() -> void:
 		get_tree().quit(2)
 		return
 	if not mods_off:
+		var phase_start := Time.get_ticks_usec()
 		_verify_patches()
+		_log_startup_time("patch verification", phase_start)
 		if dedicated_launch and (not has_feature("dedicated_server") or not has_feature("dedicated_no_quests")):
 			log_error("Dedicated server startup or no-missions patch unavailable; refusing to start")
 			get_tree().quit(2)
@@ -177,9 +186,10 @@ func late_init() -> void:
 			upscale = load("res://hood_modloader/upscaling.gd").new()
 			upscale.loader = self
 			add_child(upscale)
-			preloader = load("res://hood_modloader/preload_assets.gd").new()
-			preloader.loader = self
-			add_child(preloader)
+			if not "--no-preload" in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+				preloader = load("res://hood_modloader/preload_assets.gd").new()
+				preloader.loader = self
+				add_child(preloader)
 			streets = load("res://hood_modloader/living_streets.gd").new()
 			streets.loader = self
 			add_child(streets)
@@ -213,10 +223,11 @@ func late_init() -> void:
 			hood.world_ready.connect(psx.apply, CONNECT_DEFERRED)
 			hood.world_ready.connect(far.apply, CONNECT_DEFERRED)
 			hood.world_ready.connect(upscale.apply, CONNECT_DEFERRED)
-			hood.world_ready.connect(preloader.start, CONNECT_DEFERRED)
+			if preloader != null:
+				hood.world_ready.connect(preloader.start, CONNECT_DEFERRED)
 			hood.world_ready.connect(streets.on_world_ready, CONNECT_DEFERRED)
 			for m in _sorted(mods):
-				_init_mod(m)
+				_run_mod_start(m, "late", _init_mod.bind(m))
 		_dev_tools()
 		for a in foreign_autoloads():
 			log_error("Mod Guard: override.cfg also runs a script that is NOT checked by the loader: " + a)
@@ -224,6 +235,7 @@ func late_init() -> void:
 			get_loaded_mods().size(), mods.size(), get_fingerprint(), _feature_text()])
 	DirAccess.remove_absolute(_loader_cache.path_join("boot_marker"))
 	_build_overlay()
+	_log_startup_time("late initialization", late_start)
 	mods_loaded.emit(get_loaded_mods())
 
 
@@ -546,11 +558,16 @@ func world_ready(world: Node) -> void:
 		hood.world._on_world_ready(world)
 
 
-## Loader splash after the game's intro ("HOOD MOD LOADER BY JuCyCaaT"). Off with mods/NO_SPLASH or --no-splash.
+## The optional loader splash never delays the default path to the menu.
 func splash_wanted() -> bool:
 	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
-	return not args.has("--no-splash") and not FileAccess.file_exists(game_dir.path_join("mods/NO_SPLASH")) \
+	return not dedicated_launch and _splash_requested(args, game_dir) \
 		and FileAccess.file_exists("res://hood_modloader/splash/splash.gd")
+
+
+static func _splash_requested(args: PackedStringArray, install_dir: String) -> bool:
+	return args.has("--hood-splash") and not args.has("--no-splash") \
+		and not FileAccess.file_exists(install_dir.path_join("mods/NO_SPLASH"))
 
 
 ## Called by the patched BootIntro._finish: plays the splash, then `done` lets the intro hand over.
@@ -968,9 +985,28 @@ func _start_early() -> void:
 		if not bool(m.get("enabled", true)) or m.has("_guard_stop"):
 			continue
 		if m.has("_gml"):
-			_start_gml(m)
+			_run_mod_start(m, "early", _start_gml.bind(m))
 		elif m.has("_classic"):
-			_start_classic(m, true)
+			_run_mod_start(m, "early", _start_classic.bind(m, true))
+
+
+func _run_mod_start(m: Dictionary, phase: String, start: Callable) -> void:
+	if not _profile_mods or not bool(m.get("enabled", true)) or m.has("_guard_stop") \
+			or (phase == "late" and m.has("_gml")):
+		start.call()
+		return
+	var started := Time.get_ticks_usec()
+	start.call()
+	_log_startup_time(phase + " mod startup", started, str(m["id"]))
+
+
+func _log_startup_time(label: String, started: int, id := "") -> void:
+	if _profile_mods:
+		log_info("startup profile: %s %.1f ms" % [label, _elapsed_ms(started)], id)
+
+
+static func _elapsed_ms(started: int) -> float:
+	return (Time.get_ticks_usec() - started) / 1000.0
 
 
 func _start_gml(m: Dictionary) -> void:

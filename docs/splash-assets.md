@@ -2,7 +2,13 @@
 
 # Recursos del splash
 
-El splash descarga el logo PNG y la canción MP3 desde las URL de `hood_modloader/splash/splash.json`. Comprueba los hashes SHA-256 antes de utilizarlos o guardarlos en `user://hood_cache/splash/`. Los archivos verificados se reutilizan al arrancar, incluso sin conexión.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:10b4891092240b3944cefbad82e13e07fb9129f157864ddccb6fbe5eb273d0e0 -->
+
+El arranque normal omite el splash del ModLoader. Para mostrarlo, añade `--hood-splash` a las opciones de lanzamiento de HOOD en Steam. `--no-splash` y `mods/NO_SPLASH` siguen teniendo prioridad. El splash opcional descarga el logo PNG y la canción MP3 desde las URL de `hood_modloader/splash/splash.json` y comprueba los hashes SHA-256 antes de utilizarlos o guardarlos en `user://hood_cache/splash/`. Esas copias se reutilizan, incluso sin conexión.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Si falta un archivo y no se puede descargar o no coincide con su hash, el splash se omite y el juego continúa. Durante la descarga, SPACE o ESC permite saltarlo. Cada solicitud tiene un límite de tiempo y de tamaño.
 

@@ -10,7 +10,7 @@ mkdir -p "$test_dir/hood_modloader"
 cp "$root_dir/hood_modloader/server_mode.gd" "$root_dir/hood_modloader/server_framework.gd" "$root_dir/hood_modloader/net_sync.gd" "$test_dir/hood_modloader/"
 cp "$root_dir"/hood_modloader/{server_launch,server_web_admin,sandbox_launch,server_favorites,server_downloads,server_instances,server_browser,server_directory,core_patches,script_patcher,gdc_source,mod_loader,classic_mods,voice_chat}.gd "$test_dir/hood_modloader/"
 mkdir -p "$test_dir/hood_modloader/api"
-cp "$root_dir/hood_modloader/scene_inspector.gd" "$test_dir/hood_modloader/"
+cp "$root_dir"/hood_modloader/{scene_inspector,preload_assets}.gd "$test_dir/hood_modloader/"
 cp "$root_dir"/hood_modloader/api/{ui,mod_window}.gd "$test_dir/hood_modloader/api/"
 cp "$root_dir"/hood_modloader/server_directory.cfg "$test_dir/hood_modloader/"
 mkdir -p "$test_dir/hood_modloader/compat/gml" "$test_dir/hood_modloader/security"
@@ -31,6 +31,15 @@ grep -q '^PASS: session signals, peer tracking, snapshots, disconnects and confi
 cat "$test_dir/dependencies.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/dependencies.log"; then exit 1; fi
 grep -q '^PASS: dependency ordering and failure propagation$' "$test_dir/dependencies.log"
+
+mkdir -p "$test_dir/scenes/npc" "$test_dir/scenes/vehicles"
+printf '[gd_scene format=3]\n\n[node name="Fixture" type="Node3D"]\n' > "$test_dir/scenes/npc/a.tscn"
+cp "$test_dir/scenes/npc/a.tscn" "$test_dir/scenes/vehicles/b.tscn"
+XDG_DATA_HOME="$test_dir/startup-data" "$godot_bin" --headless --path "$test_dir" --script res://startup_test.gd --quit-after 1200 -- --no-mods --profile-mods > "$test_dir/startup.log" 2>&1 || { cat "$test_dir/startup.log"; exit 1; }
+cat "$test_dir/startup.log"
+if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/startup.log"; then exit 1; fi
+grep -q '\[profile_fixture\] startup profile: late mod startup' "$test_dir/startup.log"
+grep -q '^PASS: splash opt-in, startup profiling and sequential resource warmup$' "$test_dir/startup.log"
 
 "$godot_bin" --headless --path "$test_dir" --script res://guard_test.gd --quit-after 600 > "$test_dir/guard.log" 2>&1 || { cat "$test_dir/guard.log"; exit 1; }
 cat "$test_dir/guard.log"

@@ -50,7 +50,10 @@ Got a mod that comes with its own `override.cfg`? Don't copy that file: put the 
 | Launch option / file in `mods\` | What it does |
 |---|---|
 | `--no-mods` or `mods\DISABLE_MODS` | Start the game without any mod |
-| `--no-splash` or `mods\NO_SPLASH` | Skip the loader splash screen |
+| `--no-splash` or `mods\NO_SPLASH` | Keep the loader splash off even with `--hood-splash` |
+| `--hood-splash` | Show the optional splash |
+| `--profile-mods` | Log [mod startup times](docs/startup-performance.md) |
+| `--no-preload` | Disable background model warmup |
 | Log | `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log` |
 
 **Check your download:** compare the release's SHA-256 with the one published on the release page:
@@ -286,7 +289,10 @@ Sin instalador: solo se copian archivos.
 | Opción o archivo en `mods\` | Qué hace |
 |---|---|
 | `--no-mods` o `mods\DISABLE_MODS` | Arrancar sin ningún mod |
-| `--no-splash` o `mods\NO_SPLASH` | Quitar la pantalla del loader |
+| `--no-splash` o `mods\NO_SPLASH` | Omitir la pantalla del loader incluso con `--hood-splash` |
+| `--hood-splash` | Mostrar la pantalla de inicio opcional |
+| `--profile-mods` | Registrar los [tiempos de arranque](docs/startup-performance.md) |
+| `--no-preload` | Desactivar la precarga de modelos en segundo plano |
 | Registro | `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log` |
 
 **Comprueba tu descarga:** compara su SHA-256 con el que aparece en la página de la versión (`Get-FileHash .\HOOD_Mod_Loader_v0.7.0.zip -Algorithm SHA256`).
