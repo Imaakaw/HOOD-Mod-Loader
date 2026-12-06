@@ -33,6 +33,11 @@ if grep -E 'SCRIPT ERROR|ERROR:|Unicode parsing error' "$test_dir/guard.log"; th
 grep -q '^PASS: guard scans binary and malformed text without UTF-8 errors$' "$test_dir/guard.log"
 python3 "$root_dir/tests/server_framework/convert_mod_utf8_test.py" "$(command -v "$godot_bin")"
 
+XDG_DATA_HOME="$test_dir/cleanup-data" "$godot_bin" --headless --path "$test_dir" --script res://classic_cleanup_test.gd --quit-after 600 > "$test_dir/cleanup.log" 2>&1 || { cat "$test_dir/cleanup.log"; exit 1; }
+cat "$test_dir/cleanup.log"
+if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/cleanup.log"; then exit 1; fi
+grep -q '^PASS: classic removal preserves pre-existing and modified files, retries failed cleanup$' "$test_dir/cleanup.log"
+
 "$godot_bin" --headless --path "$test_dir" --script res://network_test.gd --quit-after 1800 > "$test_dir/network.log" 2>&1 || { cat "$test_dir/network.log"; exit 1; }
 cat "$test_dir/network.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/network.log"; then exit 1; fi
