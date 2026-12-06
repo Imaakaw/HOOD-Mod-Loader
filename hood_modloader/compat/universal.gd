@@ -159,6 +159,8 @@ static func unpacked_name(zip_path: String, scoped := false) -> String:
 
 ## Removes unpacked folders whose zip is gone. `keep` = names still in use.
 static func clean_unpacked(keep: Dictionary, unpacked_root := UNPACKED) -> void:
+	if not DirAccess.dir_exists_absolute(unpacked_root):
+		return
 	for d in DirAccess.get_directories_at(unpacked_root):
 		if not keep.has(d):
 			_rmtree(unpacked_root.path_join(d))
