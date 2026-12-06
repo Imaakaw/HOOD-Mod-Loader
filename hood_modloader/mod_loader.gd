@@ -143,8 +143,16 @@ func late_init() -> void:
 	_late_done = true
 	_plain_window_title()
 	_plain_window_title.call_deferred()
+	if dedicated_launch and (mods_off or safe_mode):
+		log_error("Dedicated server requires the loader patches; restart without --no-mods or safe mode")
+		get_tree().quit(2)
+		return
 	if not mods_off:
 		_verify_patches()
+		if dedicated_launch and (not has_feature("dedicated_server") or not has_feature("dedicated_no_quests")):
+			log_error("Dedicated server startup or no-missions patch unavailable; refusing to start")
+			get_tree().quit(2)
+			return
 		if not safe_mode:
 			_lock_quality()
 			load_translations(game_dir.path_join("hood_modloader"), "loader")
@@ -180,8 +188,9 @@ func late_init() -> void:
 			add_child(relief)
 			voice = load("res://hood_modloader/voice_chat.gd").new()
 			voice.loader = self
+			voice.relay_only = dedicated_launch
 			add_child(voice)
-			if not voice.available():
+			if not dedicated_launch and not voice.available():
 				log_info("voice chat: Steam voice not available (Steam not running?), off")
 			autotr =load("res://hood_modloader/autotranslate.gd").new()
 			autotr.loader = self
@@ -196,9 +205,8 @@ func late_init() -> void:
 			server_mode.name = "HoodDedicatedServer"
 			add_child(server_mode)
 			hood.server = server_mode.framework
-			if dedicated_launch and (not has_feature("dedicated_server") or not has_feature("dedicated_no_quests")):
-				log_error("dedicated server requested, but its startup or no-missions patch is unavailable; refusing to start")
-				get_tree().quit(2)
+			if dedicated_launch:
+				hood.server._bind_mods(mods)
 			if not dedicated_launch:
 				servers = load("res://hood_modloader/server_browser.gd").new(self)
 			hood.world_ready.connect(freeze.on_world_ready)
@@ -422,7 +430,7 @@ func settings_fps_row(block: Node) -> void:
 			tr_text("Far people and props switch to simpler models sooner, and far people animate at fewer frames "
 				+ "per second, PSX style. Buildings, crowds, traffic and draw distance stay as the game has them. "
 				+ "Added by HOOD Mod Loader."))
-	if voice != null:
+	if voice != null and not dedicated_launch:
 		var vc := vsync.duplicate(0) as CheckBox
 		vc.name = "HoodVoiceCheck"
 		vc.unique_name_in_owner = false
@@ -1193,14 +1201,29 @@ func _sorted(list: Array[Dictionary]) -> Array[Dictionary]:
 		ids[m["id"]] = true
 	var out: Array[Dictionary] = []
 	var placed := {}
+	var rejected := {}
 	var progress := true
 	while not pending.is_empty() and progress:
 		progress = false
 		for m in pending.duplicate():
-			var deps: Array = m.get("dependencies", [])
-			var missing := deps.filter(func(dep) -> bool: return not ids.has(dep))
+			var deps = m.get("dependencies", [])
+			if not deps is Array or not deps.all(func(dep) -> bool: return dep is String and not dep.is_empty()):
+				m["_state"] = "error: dependencies must be an array of nonempty mod IDs"
+				rejected[m["id"]] = true
+				pending.erase(m)
+				progress = true
+				continue
+			var missing: Array = deps.filter(func(dep) -> bool: return not ids.has(dep))
 			if not missing.is_empty():
 				m["_state"] = "error: missing dependency " + ", ".join(PackedStringArray(missing))
+				rejected[m["id"]] = true
+				pending.erase(m)
+				progress = true
+				continue
+			var blocked: Array = deps.filter(func(dep) -> bool: return rejected.has(dep))
+			if not blocked.is_empty():
+				m["_state"] = "error: unresolved dependency " + ", ".join(PackedStringArray(blocked))
+				rejected[m["id"]] = true
 				pending.erase(m)
 				progress = true
 				continue
@@ -1210,7 +1233,7 @@ func _sorted(list: Array[Dictionary]) -> Array[Dictionary]:
 				pending.erase(m)
 				progress = true
 	for m in pending:
-		m["_state"] = "error: dependency cycle"
+		m["_state"] = "error: dependency cycle or dependency blocked by a cycle"
 	return out
 
 

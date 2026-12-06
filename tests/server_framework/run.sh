@@ -8,7 +8,8 @@ trap 'rm -rf "$test_dir"' EXIT
 cp "$root_dir"/tests/server_framework/*.gd "$root_dir"/tests/server_framework/project.godot "$test_dir/"
 mkdir -p "$test_dir/hood_modloader"
 cp "$root_dir/hood_modloader/server_mode.gd" "$root_dir/hood_modloader/server_framework.gd" "$root_dir/hood_modloader/net_sync.gd" "$test_dir/hood_modloader/"
-cp "$root_dir"/hood_modloader/{server_launch,server_downloads,server_browser,core_patches,script_patcher,gdc_source,mod_loader,classic_mods}.gd "$test_dir/hood_modloader/"
+cp "$root_dir"/hood_modloader/{server_launch,server_web_admin,sandbox_launch,server_favorites,server_downloads,server_instances,server_browser,server_directory,core_patches,script_patcher,gdc_source,mod_loader,classic_mods,voice_chat}.gd "$test_dir/hood_modloader/"
+cp "$root_dir"/hood_modloader/server_directory.cfg "$test_dir/hood_modloader/"
 mkdir -p "$test_dir/hood_modloader/compat/gml" "$test_dir/hood_modloader/security"
 cp "$root_dir"/hood_modloader/compat/{universal,overlay}.gd "$test_dir/hood_modloader/compat/"
 cp "$root_dir"/hood_modloader/compat/gml/{bridge,gml}.gd "$test_dir/hood_modloader/compat/gml/"
@@ -21,6 +22,17 @@ cat "$test_dir/test.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/test.log"; then exit 1; fi
 grep -q '^PASS: session signals, peer tracking, snapshots, disconnects and configuration$' "$test_dir/test.log"
 
+"$godot_bin" --headless --path "$test_dir" --script res://dependency_test.gd --quit-after 600 -- --no-mods > "$test_dir/dependencies.log" 2>&1 || { cat "$test_dir/dependencies.log"; exit 1; }
+cat "$test_dir/dependencies.log"
+if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/dependencies.log"; then exit 1; fi
+grep -q '^PASS: dependency ordering and failure propagation$' "$test_dir/dependencies.log"
+
+"$godot_bin" --headless --path "$test_dir" --script res://guard_test.gd --quit-after 600 > "$test_dir/guard.log" 2>&1 || { cat "$test_dir/guard.log"; exit 1; }
+cat "$test_dir/guard.log"
+if grep -E 'SCRIPT ERROR|ERROR:|Unicode parsing error' "$test_dir/guard.log"; then exit 1; fi
+grep -q '^PASS: guard scans binary and malformed text without UTF-8 errors$' "$test_dir/guard.log"
+python3 "$root_dir/tests/server_framework/convert_mod_utf8_test.py" "$(command -v "$godot_bin")"
+
 "$godot_bin" --headless --path "$test_dir" --script res://network_test.gd --quit-after 1800 > "$test_dir/network.log" 2>&1 || { cat "$test_dir/network.log"; exit 1; }
 cat "$test_dir/network.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/network.log"; then exit 1; fi
@@ -31,4 +43,7 @@ cat "$test_dir/sync.log"
 if grep -E 'SCRIPT ERROR|ERROR:' "$test_dir/sync.log"; then exit 1; fi
 grep -q '^PASS: ENet handshake, mod messages, late shared state, payload limits and session cleanup$' "$test_dir/sync.log"
 
+python3 "$root_dir/tests/server_framework/user_data_isolation_test.py" "$(command -v "$godot_bin")"
 python3 "$root_dir/tests/server_framework/directory_test.py" "$root_dir" "$test_dir" "$(command -v "$godot_bin")"
+
+python3 "$root_dir/tests/server_framework/web_admin_test.py" "$root_dir" "$test_dir" "$godot_bin"

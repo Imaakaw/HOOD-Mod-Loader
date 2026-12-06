@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
+const net = require("node:net");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 
@@ -10,6 +11,11 @@ const ROOT = __dirname;
 const HOST = "127.0.0.1";
 const PORT = Number.parseInt(process.env.HOOD_CONTROL_PORT || "8788", 10);
 const PAGE = path.join(ROOT, "HOOD_Server_Panel.html");
+const ADMIN_PAGE = path.join(ROOT, "HOOD_Server_Admin.html");
+const LIVE = path.join(ROOT, "hood_admin.live.json");
+const REQUEST = path.join(ROOT, "hood_admin.request.json");
+const RESULT = path.join(ROOT, "hood_admin.result.json");
+let adminBusy = false;
 const TOKEN_FILE = path.join(ROOT, "hood_server_control.token");
 const STOP_FILE = path.join(ROOT, "hood_server.stop");
 const SERVER_BATCH = path.join(ROOT, "HOOD_Server.bat");
@@ -19,8 +25,8 @@ const STOP_WAIT_MS = 20_000;
 function loadOrCreateToken() {
 	try {
 		const existing = fs.readFileSync(TOKEN_FILE, "utf8").trim();
-		if (existing.length > 0) return existing;
-		throw new Error("hood_server_control.token must not be empty");
+		if (/^[a-f0-9]{64}$/i.test(existing)) return existing;
+		throw new Error("Move the old hood_server_control.token aside and restart to generate a new private key.");
 	} catch (error) {
 		if (error.code !== "ENOENT") throw error;
 		const token = crypto.randomBytes(32).toString("hex");
@@ -29,7 +35,7 @@ function loadOrCreateToken() {
 			return token;
 		} catch (writeError) {
 			if (writeError.code !== "EEXIST") throw writeError;
-			return fs.readFileSync(TOKEN_FILE, "utf8").trim();
+			return loadOrCreateToken();
 		}
 	}
 }
@@ -96,6 +102,9 @@ function portFromConfig() {
 }
 
 function status() {
+	if (process.platform !== "win32") {
+		return { state: "unknown", pids: [], port: portFromConfig(), players: null };
+	}
 	const pids = processIds("server");
 	const wrappers = processIds("wrapper");
 	return {
@@ -111,6 +120,7 @@ function delay(ms) {
 }
 
 async function startServer() {
+	if (process.platform !== "win32") throw new Error("El lanzador de HOOD requiere Windows.");
 	let current = status();
 	if (current.state !== "stopped") return { ...current, message: "El servidor ya está iniciado o arrancando." };
 	if (!fs.existsSync(CONFIG)) {
@@ -131,6 +141,7 @@ async function startServer() {
 }
 
 async function stopServer() {
+	if (process.platform !== "win32") throw new Error("El lanzador de HOOD requiere Windows.");
 	let current = status();
 	if (current.state === "stopped") return { ...current, message: "El servidor ya está apagado." };
 	fs.writeFileSync(STOP_FILE, new Date().toISOString() + "\n", { encoding: "utf8" });
@@ -145,8 +156,8 @@ async function stopServer() {
 	return { ...status(), message: "La solicitud de apagado sigue pendiente. El servidor guardará antes de cerrar." };
 }
 
-function sendPage(res) {
-	const body = fs.readFileSync(PAGE);
+function sendPage(res, file = PAGE) {
+	const body = fs.readFileSync(file);
 	res.writeHead(200, {
 		"Content-Type": "text/html; charset=utf-8",
 		"Content-Length": body.length,
@@ -158,14 +169,108 @@ function sendPage(res) {
 	res.end(body);
 }
 
+function readObject(file, maxBytes) {
+	let fd;
+	try {
+		fd = fs.openSync(file, "r");
+		if (!fs.fstatSync(fd).isFile()) return null;
+		const bytes = Buffer.alloc(maxBytes + 1);
+		const length = fs.readSync(fd, bytes);
+		if (length > maxBytes) return null;
+		const parsed = JSON.parse(bytes.subarray(0, length).toString("utf8"));
+		return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+	} catch {
+		return null;
+	} finally {
+		if (fd !== undefined) fs.closeSync(fd);
+	}
+}
+
+function liveStatus() {
+	const row = readObject(LIVE, 128 * 1024);
+	const age = row ? Math.floor(Date.now() / 1000) - row.updated : NaN;
+	if (!row || row.version !== 1 || !Number.isFinite(age) || age < -2 || age > 4 ||
+		!/^[a-f0-9]{32}$/.test(row.session) || !Array.isArray(row.players) || !Array.isArray(row.bans)) return null;
+	return { session: row.session, players: row.players, bans: row.bans };
+}
+
+async function readBody(req) {
+	if (req.headers["content-type"]?.split(";")[0] !== "application/json") return null;
+	const chunks = [];
+	let length = 0;
+	for await (const chunk of req) {
+		length += chunk.length;
+		if (length > 4096) return null;
+		chunks.push(chunk);
+	}
+	try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+	catch { return null; }
+}
+
+function validAction(body) {
+	if (!body || !/^[a-f0-9]{32}$/.test(body.session)) return false;
+	if (body.action === "unban") return typeof body.address === "string" && net.isIP(body.address) !== 0;
+	if (!["kick", "ban", "give_item"].includes(body.action) ||
+		!Number.isInteger(body.peer_id) || body.peer_id < 2 || body.peer_id > 2147483647 ||
+		!/^[a-f0-9]{32}$/.test(body.key)) return false;
+	return body.action !== "give_item" || (typeof body.item === "string" && body.item.length >= 1 &&
+		body.item.length <= 64 && Number.isInteger(body.count) && body.count >= 1 && body.count <= 100);
+}
+
+async function adminCommand(req, res) {
+	const body = await readBody(req);
+	if (!validAction(body)) return sendJson(res, 400, { error: "Acción o parámetros inválidos." });
+	const live = liveStatus();
+	if (!live) return sendJson(res, 503, { error: "El servidor no está enviando datos al panel." });
+	if (live.session !== body.session) return sendJson(res, 409, { error: "El servidor se reinició. Actualiza la lista." });
+	if (adminBusy) return sendJson(res, 409, { error: "Hay otra acción pendiente." });
+	adminBusy = true;
+	const id = crypto.randomBytes(16).toString("hex");
+	const expires = Math.floor(Date.now() / 1000) + 6;
+	const tmp = REQUEST + "." + id + ".tmp";
+	try {
+		const existing = readObject(REQUEST, 4096);
+		if (existing && existing.expires < Math.floor(Date.now() / 1000)) fs.rmSync(REQUEST, { force: true });
+		const command = { id, expires, session: body.session, action: body.action,
+			peer_id: body.peer_id, key: body.key, item: body.item, count: body.count, address: body.address };
+		fs.writeFileSync(tmp, JSON.stringify(command), { flag: "wx", mode: 0o600 });
+		try {
+			// Publish only a complete request and never replace a pending one.
+			fs.linkSync(tmp, REQUEST);
+		} catch (error) {
+			if (error.code === "EEXIST") return sendJson(res, 409, { error: "Hay otra acción pendiente." });
+			throw error;
+		}
+		const deadline = Date.now() + 7000;
+		while (Date.now() < deadline) {
+			const result = readObject(RESULT, 4096);
+			if (result?.id === id) {
+				return sendJson(res, result.ok ? 200 : 409, { message: result.message, error: result.ok ? undefined : result.message });
+			}
+			await delay(100);
+		}
+		return sendJson(res, 504, { error: "Sin confirmación de HOOD. Comprueba el resultado antes de volver a intentarlo." });
+	} finally {
+		if (readObject(REQUEST, 4096)?.id === id) fs.rmSync(REQUEST, { force: true });
+		fs.rmSync(tmp, { force: true });
+		adminBusy = false;
+	}
+}
+
 const server = http.createServer(async (req, res) => {
 	const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
 	if (req.method === "GET" && url.pathname === "/health") return sendJson(res, 200, { ok: true });
 	if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/panel")) return sendPage(res);
+	if (req.method === "GET" && url.pathname === "/admin") return sendPage(res, ADMIN_PAGE);
 	if (!["GET", "POST"].includes(req.method)) return sendJson(res, 405, { error: "method not allowed" });
 	if (req.method === "POST" && !sameOrigin(req)) return sendJson(res, 403, { error: "origin not allowed" });
 	if (!tokenMatches(req)) return sendJson(res, 401, { error: "token inválido" });
 	try {
+		if (req.method === "GET" && url.pathname === "/api/players") {
+			const data = liveStatus();
+			return sendJson(res, 200, data ? { online: true, ...data } : { online: false, players: [], bans: [] });
+		}
+		if (req.method === "POST" && url.pathname === "/api/admin/action") return await adminCommand(req, res);
 		if (req.method === "GET" && url.pathname === "/api/status") return sendJson(res, 200, status());
 		if (req.method === "POST" && url.pathname === "/api/start") return sendJson(res, 200, await startServer());
 		if (req.method === "POST" && url.pathname === "/api/stop") return sendJson(res, 200, await stopServer());

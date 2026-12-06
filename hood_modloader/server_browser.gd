@@ -1,10 +1,16 @@
 extends RefCounted
 ## SERVERS menu for a self-hosted public directory plus the existing saved ENet address list.
 
+const ServerFavorites := preload("res://hood_modloader/server_favorites.gd")
 const ServerDownloads := preload("res://hood_modloader/server_downloads.gd")
+const ServerDirectory := preload("res://hood_modloader/server_directory.gd")
+const SandboxLaunch := preload("res://hood_modloader/sandbox_launch.gd")
+const NetSync := preload("res://hood_modloader/net_sync.gd")
 const FILE := "user://hood_mods/servers.json"
 const DIRECTORY_FILE := "user://hood_mods/server_directory_url.txt"
 const WINDOW := &"hood_servers"
+const UNKNOWN_MODS := "Mods were downloaded but their active versions cannot be checked."
+const DIFFERENT_MODS := "Mods were downloaded but are not active or do not match."
 
 var loader
 var hood
@@ -14,6 +20,10 @@ var _directory_edit: LineEdit
 var _server_list: VBoxContainer
 var _filter_button: Button
 var _sort_button: Button
+var _mode_button: Button
+var _favorites_button: Button
+var _favorites_only := false
+var _selected_mode := ""
 var _available_only := false
 var _sort_by_players := false
 var _directory_panel: VBoxContainer
@@ -29,6 +39,7 @@ var _downloads: ServerDownloads
 var _join_pending := false
 var _public_servers: Array = []
 var _wide_layout := true
+var _isolated_destination: Dictionary = {}
 
 
 func _init(core) -> void:
@@ -47,7 +58,16 @@ func _init(core) -> void:
 	var browser_width := minf(viewport_size.x - 48.0, 880.0)
 	hood.ui.window(WINDOW, "Servers", _build, {"width": browser_width})
 	Net.connection_failed.connect(func(reason: String) -> void:
-		_say(_t("Could not connect: %s") % reason, true))
+		var message := _t("Could not connect: %s") % reason
+		if SandboxLaunch.is_guest() and not is_instance_valid(_status):
+			hood.ui.toast(message, 2, 8.0)
+		else:
+			_say(message, true))
+	if SandboxLaunch.is_guest():
+		loader.mods_loaded.connect(func(_mods: Array) -> void:
+			_isolated_destination = SandboxLaunch.take_destination(loader.game_dir)
+			if not _isolated_destination.is_empty():
+				hood.ui.on_node("MainMenu", _on_isolated_menu), CONNECT_ONE_SHOT)
 
 
 # An extra native row makes the menu taller than the game's screen. Compact
@@ -116,8 +136,20 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 	_sort_button.tooltip_text = _t("Sort by players")
 	toolbar.add_child(_filter_button)
 	toolbar.add_child(_sort_button)
+	_mode_button = ui.button("MODE: ALL", _cycle_mode, UIThemeLegacy.FONT_MD)
+	_mode_button.tooltip_text = _t("Filter servers by mode")
+	_favorites_button = ui.button("FAVORITES", _toggle_favorites_only, UIThemeLegacy.FONT_MD)
+	_favorites_button.tooltip_text = _t("Show only favorite servers")
+	if _wide_layout:
+		toolbar.add_child(_mode_button)
+		toolbar.add_child(_favorites_button)
 	toolbar.add_child(ui.button("REFRESH", _refresh_directory, UIThemeLegacy.FONT_MD))
 	box.add_child(toolbar)
+	if not _wide_layout:
+		var mode_row := HBoxContainer.new()
+		mode_row.add_child(_mode_button)
+		mode_row.add_child(_favorites_button)
+		box.add_child(mode_row)
 	_search_edit.text_changed.connect(func(_text: String) -> void: _fill_server_list())
 	_search_edit.text_submitted.connect(func(value: String) -> void: _join_search_query(value))
 
@@ -177,8 +209,8 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_status)
 	_fill_server_list()
-	if _read_directory_url() != "":
-		_refresh_directory()
+	if _directory_edit.text != "":
+		_refresh_directory(false)
 
 
 func _fill_server_list() -> void:
@@ -187,6 +219,12 @@ func _fill_server_list() -> void:
 	for child in _server_list.get_children():
 		child.queue_free()
 	var query: String = _search_edit.text.strip_edges().to_lower() if _search_edit != null else ""
+	var loaded := ServerFavorites.read()
+	var favorites: Array = loaded.get("items", [])
+	if not loaded["ok"]:
+		_server_list.add_child(hood.ui.text(_t("Could not read favorites. Check your local files."), true))
+		if _favorites_only:
+			return
 	_server_list.add_child(hood.ui.text_label("Public servers", UIThemeLegacy.FONT_MD, UIThemeLegacy.ACCENT))
 	var public_rows: Array = _public_servers.duplicate()
 	public_rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -202,6 +240,14 @@ func _fill_server_list() -> void:
 		var public_port := int(public_row.get("port", 0))
 		if public_address == "" or public_port < 1 or public_port > 65535:
 			continue
+		var id = public_row.get("id")
+		var identity := ServerFavorites.identity(_listed_directory_base, id) if id is String else {}
+		var is_favorite := ServerFavorites.contains(favorites, identity)
+		if _favorites_only and not is_favorite:
+			continue
+		var server_mode := ServerDirectory.mode(public_row.get("mode"))
+		if _selected_mode != "" and server_mode != _selected_mode:
+			continue
 		var public_players := int(public_row.get("players", 0))
 		var public_max := int(public_row.get("max_players", 0))
 		if _available_only and public_max > 0 and public_players >= public_max:
@@ -215,6 +261,8 @@ func _fill_server_list() -> void:
 		if not _matches_filter(query, public_title, public_address, public_motd + " " + game_version + " " + mod_version):
 			continue
 		var public_tags := PackedStringArray(["PUBLIC"])
+		if server_mode != "":
+			public_tags.append(ServerDirectory.mode_label(server_mode))
 		if game_version != "":
 			public_tags.append("HOOD " + game_version)
 		if mod_version != "":
@@ -227,19 +275,25 @@ func _fill_server_list() -> void:
 		var player_text := "%d/%d" % [public_players, public_max]
 		_add_server_card(public_title, public_subtitle, public_tags, player_text, public_motd,
 			_join_public.bind(public_address, public_port, String(public_row.get("id", "")),
-				public_row.get("shared_mods", false) == true, _listed_directory_base))
+				public_row.get("shared_mods", false) == true, _listed_directory_base,
+				public_row.get("mod_requirements")), -1,
+			_toggle_favorite.bind(_listed_directory_base, id) if not identity.is_empty() else Callable(), is_favorite)
 		public_count += 1
 	if public_count == 0:
-		var public_empty := "No public servers found."
-		if _read_directory_url() == "" and query == "":
+		var public_empty := "No favorite servers currently listed." if _favorites_only else "No public servers found."
+		if not _favorites_only and _read_directory_url() == "" and query == "":
 			public_empty = "Set a directory URL, then press REFRESH."
 		_server_list.add_child(hood.ui.text(_t(public_empty), true))
 
+	if _favorites_only:
+		return
 	_server_list.add_child(hood.ui.rule())
 	_server_list.add_child(hood.ui.text_label("Saved servers", UIThemeLegacy.FONT_MD, UIThemeLegacy.ACCENT))
 	var saved_rows := servers()
 	var saved_count := 0
 	for i in saved_rows.size():
+		if _selected_mode != "":
+			continue
 		var saved_row: Dictionary = saved_rows[i]
 		var saved_address := String(saved_row.get("address", "")).strip_edges()
 		var saved_port := int(saved_row.get("port", Net.DEFAULT_PORT))
@@ -253,11 +307,12 @@ func _fill_server_list() -> void:
 			_join.bind(saved_address, saved_port), i)
 		saved_count += 1
 	if saved_count == 0:
-		_server_list.add_child(hood.ui.text(_t("No saved servers."), true))
+		_server_list.add_child(hood.ui.text(_t("Saved servers have no mode.") if _selected_mode != "" else _t("No saved servers."), true))
 
 
 func _add_server_card(title: String, subtitle: String, tags: PackedStringArray, player_text: String,
-		tooltip: String, join_action: Callable, remove_index: int = -1) -> void:
+		tooltip: String, join_action: Callable, remove_index: int = -1,
+		favorite_action: Callable = Callable(), is_favorite := false) -> void:
 	var card := PanelContainer.new()
 	var card_style := StyleBoxFlat.new()
 	card_style.bg_color = Color(0.055, 0.065, 0.055, 0.96)
@@ -330,6 +385,10 @@ func _add_server_card(title: String, subtitle: String, tags: PackedStringArray, 
 		count_label.add_theme_font_size_override("font_size", 14)
 		count_label.add_theme_color_override("font_color", UIThemeLegacy.ACCENT)
 		row.add_child(count_label)
+	if favorite_action.is_valid():
+		var favorite_button: Button = hood.ui.button("FAV *" if is_favorite else "FAV", favorite_action, UIThemeLegacy.FONT_MD)
+		favorite_button.tooltip_text = _t("Remove favorite") if is_favorite else _t("Add favorite")
+		row.add_child(favorite_button)
 	if remove_index >= 0:
 		row.add_child(hood.ui.button("REMOVE", _remove_saved.bind(remove_index), UIThemeLegacy.FONT_MD))
 	row.add_child(hood.ui.button("JOIN", join_action, UIThemeLegacy.FONT_MD))
@@ -365,6 +424,30 @@ func _toggle_filter() -> void:
 	_available_only = not _available_only
 	_filter_button.text = _t("FILTER") + (" *" if _available_only else "")
 	_filter_button.tooltip_text = _t("Show all servers") if _available_only else _t("Hide full servers")
+	_fill_server_list()
+
+
+func _toggle_favorites_only() -> void:
+	_favorites_only = not _favorites_only
+	_favorites_button.text = _t("FAVORITES") + (" *" if _favorites_only else "")
+	_favorites_button.tooltip_text = _t("Show all servers") if _favorites_only else _t("Show only favorite servers")
+	_fill_server_list()
+
+
+func _toggle_favorite(base: String, id: String) -> void:
+	var result := ServerFavorites.toggle(base, id)
+	if not result["ok"]:
+		_say(_t("Could not save favorites. Check your local files."), true)
+		return
+	_fill_server_list()
+
+
+func _cycle_mode() -> void:
+	var modes: Array = [""] + ServerDirectory.MODES
+	var index := (modes.find(_selected_mode) + 1) % modes.size()
+	_selected_mode = modes[index]
+	var name := _t("ALL") if _selected_mode == "" else _t(ServerDirectory.mode_label(_selected_mode))
+	_mode_button.text = _t("MODE") + ": " + name
 	_fill_server_list()
 
 
@@ -426,7 +509,7 @@ func _remove_saved(index: int) -> void:
 	_fill_server_list()
 
 
-func _refresh_directory() -> void:
+func _refresh_directory(remember := true) -> void:
 	if _directory_edit == null or not is_instance_valid(_directory_edit):
 		return
 	var base := _directory_edit.text.strip_edges().trim_suffix("/")
@@ -439,7 +522,8 @@ func _refresh_directory() -> void:
 	if not base.begins_with("https://") and not _is_local_http(base):
 		_say(_t("Public directory URLs must use HTTPS."), true)
 		return
-	_save_directory_url(base)
+	if remember:
+		_save_directory_url(base)
 	if _http_busy:
 		_say(_t("Loading public servers..."), false)
 		return
@@ -466,14 +550,19 @@ func _on_directory_completed(result: int, response_code: int, _headers: PackedSt
 		_say(_t("Could not read the server directory: %s") % "invalid response", true)
 		return
 	_listed_directory_base = _directory_request_base
-	_public_servers = rows
+	# Old HOOD-only directories do not send game_id.
+	_public_servers = rows.filter(func(row) -> bool:
+		if not row is Dictionary:
+			return false
+		var game_id = row.get("game_id", ServerDirectory.GAME_ID)
+		return game_id is String and game_id == ServerDirectory.GAME_ID)
 	_fill_server_list()
 	_say(_t("Servers found: %d") % _public_servers.size(), false)
 
 
 func _read_directory_url() -> String:
 	if not FileAccess.file_exists(DIRECTORY_FILE):
-		return ""
+		return ServerDirectory.default_url()
 	return FileAccess.get_file_as_string(DIRECTORY_FILE).strip_edges().trim_suffix("/")
 
 
@@ -506,35 +595,146 @@ func _join_search_query(value: String) -> void:
 			port = typed_port
 	_join(address, port)
 
-func _join_public(address: String, port: int, id: String, has_downloads: bool, base: String) -> void:
+func _join_public(address: String, port: int, id: String, has_downloads: bool, base: String, requirements = null) -> void:
 	if _join_pending:
 		return
-	if has_downloads:
-		_join_pending = true
-		_say(_t("Downloading shared server mods…"), false)
-		var result: Dictionary = await _downloads.prepare(base, id)
+	if not has_downloads:
+		_join(address, port)
+		return
+	_join_pending = true
+	var dialog := ConfirmationDialog.new()
+	dialog.name = "HoodServerModDownload"
+	dialog.title = _t("Download server mods?")
+	dialog.dialog_text = _t("Download the server mods? Downloaded files are not installed yet.")
+	if OS.get_name() == "Windows" and not SandboxLaunch.is_guest():
+		dialog.dialog_text = _t("Download server mods? If needed, HOOD will open Windows Sandbox with networking. Continue only if you trust this server.")
+	dialog.ok_button_text = _t("Download")
+	dialog.cancel_button_text = _t("Cancel")
+	loader.add_child(dialog)
+	dialog.canceled.connect(func() -> void:
 		_join_pending = false
-		if not result["ok"]:
-			_say(_t(result["error"]), true)
+		dialog.queue_free(), CONNECT_ONE_SHOT)
+	dialog.confirmed.connect(func() -> void:
+		dialog.queue_free()
+		_download_and_join(address, port, id, base, requirements), CONNECT_ONE_SHOT)
+	dialog.popup_centered()
+
+
+func _download_and_join(address: String, port: int, id: String, base: String, requirements = null) -> void:
+	_say(_t("Downloading shared server mods…"), false)
+	var result: Dictionary = await _downloads.prepare(base, id)
+	if not result["ok"]:
+		_join_pending = false
+		_say(_t(result["error"]), true)
+		return
+	if int(result["count"]) > 0:
+		loader.log_info("Verified shared server archives: " + ProjectSettings.globalize_path(result["folder"]))
+	var problem := _requirements_problem(requirements, int(result["count"]))
+	if problem == DIFFERENT_MODS and int(result["count"]) > 0 and OS.get_name() == "Windows" and not SandboxLaunch.is_guest():
+		if not _valid_isolated_endpoint(address, port):
+			_join_pending = false
+			_say(_t("Use a server address reachable from Windows Sandbox. Loopback addresses stay inside the Sandbox."), true)
 			return
-		if int(result["count"]) > 0:
-			loader.log_info("Verified shared server archives: " + ProjectSettings.globalize_path(result["folder"]))
+		_say(_t("Starting Windows Sandbox…"), false)
+		var launched := await SandboxLaunch.launch(loader.game_dir, result["instance"], {
+			"server_id": id, "address": address, "port": port, "requirements": requirements,
+		}, loader.get_tree())
+		_join_pending = false
+		if launched["ok"]:
+			# Close the original client only after the helper requests Sandbox startup.
+			loader.get_tree().quit()
+		else:
+			loader.log_info("Windows Sandbox launch failed: " + str(launched.get("details", "")))
+			_say(_t(launched["message"]), true)
+		return
+	_join_pending = false
+	if problem != "":
+		_say(_t(problem), true)
+		return
 	_join(address, port)
 
 
-func _join(address: String, port: int) -> void:
-	if _join_pending:
+func _on_isolated_menu(menu: Node) -> void:
+	if menu is CanvasItem and not menu.is_visible_in_tree():
+		if not menu.visibility_changed.is_connected(_on_isolated_visibility.bind(menu)):
+			menu.visibility_changed.connect(_on_isolated_visibility.bind(menu))
 		return
+	_on_isolated_visibility.call_deferred(menu)
+
+
+func _on_isolated_visibility(menu: Node) -> void:
+	if not is_instance_valid(menu) or (menu is CanvasItem and not menu.is_visible_in_tree()):
+		return
+	var destination := _isolated_destination
+	_isolated_destination = {}
+	if destination.is_empty():
+		return
+	var problem := _join_isolated(destination)
+	if problem != "":
+		hood.ui.toast(_t(problem), 2, 8.0)
+
+
+# A guest must have actually loaded the server's required mods before joining.
+func _join_isolated(destination: Dictionary) -> String:
+	var address = destination.get("address")
+	var port = destination.get("port")
+	if not address is String or not (port is int or port is float) or port < 1 or port > 65535 or port != int(port):
+		return "Invalid isolated server destination."
+	if not _valid_isolated_endpoint(address, int(port)):
+		return "Invalid isolated server destination."
+	var problem := _requirements_problem(destination.get("requirements"))
+	if problem != "":
+		return problem
+	if not _join(address, int(port)):
+		return "The isolated client could not connect. Open SERVERS to try again."
+	return ""
+
+
+static func _valid_isolated_endpoint(address: String, port: int) -> bool:
+	return port >= 1 and port <= 65535 and address.is_valid_ip_address() \
+		and not address.begins_with("127.") and address != "::1" and not address.contains("%")
+
+
+func _requirements_problem(requirements: Variant, archive_count := 1) -> String:
+	if not requirements is Dictionary or requirements.get("protocol") != 1 or not requirements.get("mods") is Dictionary:
+		return UNKNOWN_MODS
+	var remote: Dictionary = requirements["mods"]
+	if remote.size() > 64 or loader.net == null:
+		return UNKNOWN_MODS
+	var required_count := 0
+	var hash_pattern := RegEx.create_from_string("^[a-f0-9]{16}$")
+	for id in remote:
+		var row = remote[id]
+		if not id is String or id.is_empty() or id.length() > 64 or not row is Dictionary \
+				or not row.get("version") is String or not row.get("hash") is String or not row.get("mp") is String:
+			return UNKNOWN_MODS
+		if row["mp"] != "local":
+			required_count += 1
+			if hash_pattern.search(row["hash"]) == null:
+				return UNKNOWN_MODS
+	if required_count == 0 and archive_count > 0:
+		return UNKNOWN_MODS
+	var difference := NetSync.diff({"mods": remote}, loader.net.my_info())
+	if not NetSync.diff_is_empty(difference):
+		return DIFFERENT_MODS
+	return ""
+
+
+func _join(address: String, port: int) -> bool:
+	if _join_pending:
+		return false
 	address = address.strip_edges()
 	if address == "":
 		_say(_t("Enter an address first."), true)
-		return
+		return false
 	var who := String(GameConfig.player_name).strip_edges()
 	if who == "":
 		who = "Tenant"
 	_say(_t("Connecting to %s...") % _endpoint(address, port), false)
 	if not Net.join_game(address, port, who):
 		_say(_t("Could not connect: %s") % Net.last_error, true)
+		return false
+	return true
 
 
 func _say(text: String, bad: bool) -> void:
