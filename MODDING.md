@@ -8,7 +8,7 @@ Versión 0.2.2, para HOOD 0.14.x (Godot 4.7.2).
 2. Arranca HOOD. En el menú principal aparece **MODS**, y **F10** abre la misma ventana dentro de la partida.
 3. En la ventana MODS, cada mod tiene un botón **ENABLE / DISABLE**. La elección se guarda en `%APPDATA%\Godot\app_userdata\HOOD\hood_mods\mod_states.json`, se aplica al reiniciar y tiene prioridad sobre `"enabled"` en `mod.json`. Los mods de ejemplo vienen desactivados.
 4. Para quitarlo, borra `override.cfg` y `hood_modloader/`. Para arrancar sin mods, usa el parámetro `--no-mods` o crea un archivo `mods/DISABLE_MODS`.
-5. Al arrancar, después del "made by" del juego sale la pantalla del loader (HOOD MOD LOADER BY JuCyCaaT). Se salta con ESPACIO. Para quitarla: parámetro `--no-splash` o archivo `mods/NO_SPLASH`. Tiempos y canción en `hood_modloader/splash/splash.json`.
+5. El loader no incluye una pantalla de splash. Un mod puede registrar una pantalla opcional mediante el hook descrito en [la guía](docs/splash-assets.md).
 
 Log del loader: `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log`. Los errores de GDScript aparecen en `godot.log`, en la misma carpeta.
 
