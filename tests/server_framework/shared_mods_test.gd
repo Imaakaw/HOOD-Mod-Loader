@@ -5,6 +5,7 @@ const Patcher := preload("res://hood_modloader/script_patcher.gd")
 const ServerLaunch := preload("res://hood_modloader/server_launch.gd")
 const ServerDownloads := preload("res://hood_modloader/server_downloads.gd")
 const ServerInstances := preload("res://hood_modloader/server_instances.gd")
+const ServerFavorites := preload("res://hood_modloader/server_favorites.gd")
 const ServerDirectory := preload("res://hood_modloader/server_directory.gd")
 
 
@@ -304,6 +305,8 @@ func run() -> void:
 	loader.add_child(browser._server_list)
 	browser._search_edit = LineEdit.new()
 	loader.add_child(browser._search_edit)
+	browser._favorites_button = loader.hood.ui.button("FAVORITES", browser._toggle_favorites_only, UIThemeLegacy.FONT_MD)
+	loader.add_child(browser._favorites_button)
 	browser._mode_button = loader.hood.ui.button("MODE: ALL", browser._cycle_mode, UIThemeLegacy.FONT_MD)
 	loader.add_child(browser._mode_button)
 	browser._fill_server_list()
@@ -326,6 +329,90 @@ func run() -> void:
 	await process_frame
 	assert(browser._selected_mode == "" and _has_label(browser._server_list, "Published from Godot"))
 	assert(ServerDirectory.mode([]) == "" and ServerDirectory.mode("unknown") == "")
+	var fav_identity := ServerFavorites.identity(base, "published")
+	assert(not fav_identity.is_empty())
+	assert(ServerFavorites.identity(base, "../bad").is_empty())
+	assert(ServerFavorites.identity(base + "/", "published") == fav_identity)
+	# The favorite toggle is attached to the real public card.
+	var rp_card := _find_card(browser._server_list, "My RP Server")
+	assert(rp_card != null)
+	var favorite_button := _find_button(rp_card, "FAV")
+	assert(favorite_button != null and favorite_button.tooltip_text == "Add favorite")
+	favorite_button.pressed.emit()
+	await process_frame
+	assert(ServerFavorites.contains(ServerFavorites.read()["items"], fav_identity))
+	rp_card = _find_card(browser._server_list, "My RP Server")
+	assert(_find_button(rp_card, "FAV *").tooltip_text == "Remove favorite")
+	_find_button(rp_card, "FAV *").pressed.emit()
+	await process_frame
+	assert(not ServerFavorites.contains(ServerFavorites.read()["items"], fav_identity))
+	rp_card = _find_card(browser._server_list, "My RP Server")
+	_find_button(rp_card, "FAV").pressed.emit()
+	await process_frame
+	assert(ServerFavorites.contains(ServerFavorites.read()["items"], fav_identity))
+	# Saving another server and removing it must preserve the first one.
+	assert(ServerFavorites.toggle(base, "game-session")["ok"])
+	assert(ServerFavorites.toggle(base, "game-session")["ok"])
+	assert(ServerFavorites.contains(ServerFavorites.read()["items"], fav_identity))
+	# Recover the prior favorites if the program stopped between moving files.
+	assert(DirAccess.rename_absolute(ServerFavorites.FILE, ServerFavorites.BACKUP) == OK)
+	assert(ServerFavorites.contains(ServerFavorites.read()["items"], fav_identity))
+	assert(ServerFavorites.toggle(base, "game-session")["ok"])
+	assert(ServerFavorites.toggle(base, "game-session")["ok"])
+	assert(ServerFavorites.contains(ServerFavorites.read()["items"], fav_identity))
+	assert(not ServerFavorites.contains(ServerFavorites.read()["items"], ServerFavorites.identity(bad_base, "published")))
+	browser._favorites_button.pressed.emit()
+	await process_frame
+	assert(browser._favorites_only and _has_label(browser._server_list, "My RP Server"))
+	assert(not _has_label(browser._server_list, "Published from Godot"))
+	assert(not _has_label(browser._server_list, "Saved servers"))
+	browser._selected_mode = "PVP"
+	browser._fill_server_list()
+	await process_frame
+	assert(not _has_label(browser._server_list, "My RP Server"))
+	browser._selected_mode = ""
+	browser._search_edit.text = "missing"
+	browser._fill_server_list()
+	await process_frame
+	assert(not _has_label(browser._server_list, "My RP Server"))
+	browser._search_edit.text = ""
+	browser._fill_server_list()
+	await process_frame
+	# Favorite JOIN must use the published entry's mod confirmation.
+	rp_card = _find_card(browser._server_list, "My RP Server")
+	_find_button(rp_card, "JOIN").pressed.emit()
+	var fav_dialog := loader.get_node("HoodServerModDownload") as ConfirmationDialog
+	assert(fav_dialog.visible and net.joins.is_empty())
+	fav_dialog.get_cancel_button().pressed.emit()
+	await process_frame
+	assert(not browser._join_pending and net.joins.is_empty())
+	# Corrupt local data must not be overwritten by a favorite click.
+	var original_favorites := FileAccess.get_file_as_string(ServerFavorites.FILE)
+	var corrupted := FileAccess.open(ServerFavorites.FILE, FileAccess.WRITE)
+	corrupted.store_string("{broken")
+	corrupted.close()
+	assert(not ServerFavorites.toggle(base, "published")["ok"])
+	assert(FileAccess.get_file_as_string(ServerFavorites.FILE) == "{broken")
+	browser._fill_server_list()
+	await process_frame
+	assert(_has_label(browser._server_list, "Could not read favorites. Check your local files."))
+	assert(not _has_label(browser._server_list, "No favorite servers currently listed."))
+	corrupted = FileAccess.open(ServerFavorites.FILE, FileAccess.WRITE)
+	corrupted.store_string(original_favorites)
+	corrupted.close()
+	# A link to another file must never be used as the favorites store.
+	var preserved_path := ServerFavorites.FILE + ".preserved"
+	assert(DirAccess.rename_absolute(ServerFavorites.FILE, preserved_path) == OK)
+	var private_path := "user://mods/personal.txt"
+	var favorites_dir := DirAccess.open(ServerFavorites.FILE.get_base_dir())
+	var link_error := favorites_dir.create_link(ProjectSettings.globalize_path(private_path), ProjectSettings.globalize_path(ServerFavorites.FILE))
+	if OS.get_name() == "Linux":
+		assert(link_error == OK)
+	if link_error == OK:
+		assert(not ServerFavorites.toggle(base, "published")["ok"])
+		assert(FileAccess.get_file_as_string(private_path) == "personal data")
+		assert(DirAccess.remove_absolute(ServerFavorites.FILE) == OK)
+	assert(DirAccess.rename_absolute(preserved_path, ServerFavorites.FILE) == OK)
 	var published_requirements = published_rows[0].mod_requirements
 	assert(published_requirements.protocol == 1)
 	assert(published_requirements.mods["download-smoke-test"].hash == "1234567890abcdef")
@@ -335,6 +422,10 @@ func run() -> void:
 	assert(browser._http_busy)
 	await browser._http.request_completed
 	assert(browser._public_servers.map(func(row): return row.id) == ["hood", "old-hood"])
+	assert(_has_label(browser._server_list, "No favorite servers currently listed."))
+	browser._favorites_button.pressed.emit()
+	await process_frame
+	assert(not browser._favorites_only)
 	assert(browser._read_directory_url() == bad_base)
 
 	DirAccess.remove_absolute(cached)
@@ -435,3 +526,20 @@ func _has_label(node: Node, target: String) -> bool:
 		if not child.is_queued_for_deletion() and _has_label(child, target):
 			return true
 	return false
+
+
+func _find_card(container: Node, title: String) -> Node:
+	for child in container.get_children():
+		if child is PanelContainer and not child.is_queued_for_deletion() and _has_label(child, title):
+			return child
+	return null
+
+
+func _find_button(node: Node, text: String) -> Button:
+	if node is Button and node.text == text and not node.is_queued_for_deletion():
+		return node
+	for child in node.get_children():
+		var found := _find_button(child, text)
+		if found != null:
+			return found
+	return null

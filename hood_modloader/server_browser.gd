@@ -1,6 +1,7 @@
 extends RefCounted
 ## SERVERS menu for a self-hosted public directory plus the existing saved ENet address list.
 
+const ServerFavorites := preload("res://hood_modloader/server_favorites.gd")
 const ServerDownloads := preload("res://hood_modloader/server_downloads.gd")
 const ServerDirectory := preload("res://hood_modloader/server_directory.gd")
 const SandboxLaunch := preload("res://hood_modloader/sandbox_launch.gd")
@@ -20,6 +21,8 @@ var _server_list: VBoxContainer
 var _filter_button: Button
 var _sort_button: Button
 var _mode_button: Button
+var _favorites_button: Button
+var _favorites_only := false
 var _selected_mode := ""
 var _available_only := false
 var _sort_by_players := false
@@ -135,13 +138,17 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 	toolbar.add_child(_sort_button)
 	_mode_button = ui.button("MODE: ALL", _cycle_mode, UIThemeLegacy.FONT_MD)
 	_mode_button.tooltip_text = _t("Filter servers by mode")
+	_favorites_button = ui.button("FAVORITES", _toggle_favorites_only, UIThemeLegacy.FONT_MD)
+	_favorites_button.tooltip_text = _t("Show only favorite servers")
 	if _wide_layout:
 		toolbar.add_child(_mode_button)
+		toolbar.add_child(_favorites_button)
 	toolbar.add_child(ui.button("REFRESH", _refresh_directory, UIThemeLegacy.FONT_MD))
 	box.add_child(toolbar)
 	if not _wide_layout:
 		var mode_row := HBoxContainer.new()
 		mode_row.add_child(_mode_button)
+		mode_row.add_child(_favorites_button)
 		box.add_child(mode_row)
 	_search_edit.text_changed.connect(func(_text: String) -> void: _fill_server_list())
 	_search_edit.text_submitted.connect(func(value: String) -> void: _join_search_query(value))
@@ -212,6 +219,12 @@ func _fill_server_list() -> void:
 	for child in _server_list.get_children():
 		child.queue_free()
 	var query: String = _search_edit.text.strip_edges().to_lower() if _search_edit != null else ""
+	var loaded := ServerFavorites.read()
+	var favorites: Array = loaded.get("items", [])
+	if not loaded["ok"]:
+		_server_list.add_child(hood.ui.text(_t("Could not read favorites. Check your local files."), true))
+		if _favorites_only:
+			return
 	_server_list.add_child(hood.ui.text_label("Public servers", UIThemeLegacy.FONT_MD, UIThemeLegacy.ACCENT))
 	var public_rows: Array = _public_servers.duplicate()
 	public_rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -226,6 +239,11 @@ func _fill_server_list() -> void:
 		var public_address := String(public_row.get("address", "")).strip_edges()
 		var public_port := int(public_row.get("port", 0))
 		if public_address == "" or public_port < 1 or public_port > 65535:
+			continue
+		var id = public_row.get("id")
+		var identity := ServerFavorites.identity(_listed_directory_base, id) if id is String else {}
+		var is_favorite := ServerFavorites.contains(favorites, identity)
+		if _favorites_only and not is_favorite:
 			continue
 		var server_mode := ServerDirectory.mode(public_row.get("mode"))
 		if _selected_mode != "" and server_mode != _selected_mode:
@@ -258,14 +276,17 @@ func _fill_server_list() -> void:
 		_add_server_card(public_title, public_subtitle, public_tags, player_text, public_motd,
 			_join_public.bind(public_address, public_port, String(public_row.get("id", "")),
 				public_row.get("shared_mods", false) == true, _listed_directory_base,
-				public_row.get("mod_requirements")))
+				public_row.get("mod_requirements")), -1,
+			_toggle_favorite.bind(_listed_directory_base, id) if not identity.is_empty() else Callable(), is_favorite)
 		public_count += 1
 	if public_count == 0:
-		var public_empty := "No public servers found."
-		if _read_directory_url() == "" and query == "":
+		var public_empty := "No favorite servers currently listed." if _favorites_only else "No public servers found."
+		if not _favorites_only and _read_directory_url() == "" and query == "":
 			public_empty = "Set a directory URL, then press REFRESH."
 		_server_list.add_child(hood.ui.text(_t(public_empty), true))
 
+	if _favorites_only:
+		return
 	_server_list.add_child(hood.ui.rule())
 	_server_list.add_child(hood.ui.text_label("Saved servers", UIThemeLegacy.FONT_MD, UIThemeLegacy.ACCENT))
 	var saved_rows := servers()
@@ -290,7 +311,8 @@ func _fill_server_list() -> void:
 
 
 func _add_server_card(title: String, subtitle: String, tags: PackedStringArray, player_text: String,
-		tooltip: String, join_action: Callable, remove_index: int = -1) -> void:
+		tooltip: String, join_action: Callable, remove_index: int = -1,
+		favorite_action: Callable = Callable(), is_favorite := false) -> void:
 	var card := PanelContainer.new()
 	var card_style := StyleBoxFlat.new()
 	card_style.bg_color = Color(0.055, 0.065, 0.055, 0.96)
@@ -363,6 +385,10 @@ func _add_server_card(title: String, subtitle: String, tags: PackedStringArray, 
 		count_label.add_theme_font_size_override("font_size", 14)
 		count_label.add_theme_color_override("font_color", UIThemeLegacy.ACCENT)
 		row.add_child(count_label)
+	if favorite_action.is_valid():
+		var favorite_button: Button = hood.ui.button("FAV *" if is_favorite else "FAV", favorite_action, UIThemeLegacy.FONT_MD)
+		favorite_button.tooltip_text = _t("Remove favorite") if is_favorite else _t("Add favorite")
+		row.add_child(favorite_button)
 	if remove_index >= 0:
 		row.add_child(hood.ui.button("REMOVE", _remove_saved.bind(remove_index), UIThemeLegacy.FONT_MD))
 	row.add_child(hood.ui.button("JOIN", join_action, UIThemeLegacy.FONT_MD))
@@ -398,6 +424,21 @@ func _toggle_filter() -> void:
 	_available_only = not _available_only
 	_filter_button.text = _t("FILTER") + (" *" if _available_only else "")
 	_filter_button.tooltip_text = _t("Show all servers") if _available_only else _t("Hide full servers")
+	_fill_server_list()
+
+
+func _toggle_favorites_only() -> void:
+	_favorites_only = not _favorites_only
+	_favorites_button.text = _t("FAVORITES") + (" *" if _favorites_only else "")
+	_favorites_button.tooltip_text = _t("Show all servers") if _favorites_only else _t("Show only favorite servers")
+	_fill_server_list()
+
+
+func _toggle_favorite(base: String, id: String) -> void:
+	var result := ServerFavorites.toggle(base, id)
+	if not result["ok"]:
+		_say(_t("Could not save favorites. Check your local files."), true)
+		return
 	_fill_server_list()
 
 

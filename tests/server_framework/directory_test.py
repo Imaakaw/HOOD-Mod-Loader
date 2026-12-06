@@ -129,7 +129,7 @@ with subprocess.Popen(["node", str(directory)], env=env) as server:
         requirements = {"protocol": 1, "mods": {
             "download-smoke-test": {"version": "1", "hash": "1234567890abcdef", "mp": "required"}
         }}
-        heartbeat("published", True, game_id="hood", mod_requirements=requirements, mode="RP")
+        heartbeat("published", True, game_id="hood", mod_requirements=requirements, mode="RP", name="My RP Server")
         heartbeat("empty", True, game_id="hood", mod_requirements=requirements, mode="pVp")
         heartbeat("legacy", False)
         for server_id in ["oversized", "bad-name", "bad-zip"]:
