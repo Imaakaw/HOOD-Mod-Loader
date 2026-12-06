@@ -1,0 +1,3 @@
+/hood server/hood_server_control.token
+/hood server/hood_admin.*.json
+/hood server/hood_admin.*.json.*

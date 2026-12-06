@@ -8,7 +8,7 @@ trap 'rm -rf "$test_dir"' EXIT
 cp "$root_dir"/tests/server_framework/*.gd "$root_dir"/tests/server_framework/project.godot "$test_dir/"
 mkdir -p "$test_dir/hood_modloader"
 cp "$root_dir/hood_modloader/server_mode.gd" "$root_dir/hood_modloader/server_framework.gd" "$root_dir/hood_modloader/net_sync.gd" "$test_dir/hood_modloader/"
-cp "$root_dir"/hood_modloader/{server_launch,sandbox_launch,server_favorites,server_downloads,server_instances,server_browser,server_directory,core_patches,script_patcher,gdc_source,mod_loader,classic_mods,voice_chat}.gd "$test_dir/hood_modloader/"
+cp "$root_dir"/hood_modloader/{server_launch,server_web_admin,sandbox_launch,server_favorites,server_downloads,server_instances,server_browser,server_directory,core_patches,script_patcher,gdc_source,mod_loader,classic_mods,voice_chat}.gd "$test_dir/hood_modloader/"
 cp "$root_dir"/hood_modloader/server_directory.cfg "$test_dir/hood_modloader/"
 mkdir -p "$test_dir/hood_modloader/compat/gml" "$test_dir/hood_modloader/security"
 cp "$root_dir"/hood_modloader/compat/{universal,overlay}.gd "$test_dir/hood_modloader/compat/"
@@ -44,3 +44,5 @@ grep -q '^PASS: ENet handshake, mod messages, late shared state, payload limits 
 
 python3 "$root_dir/tests/server_framework/user_data_isolation_test.py" "$(command -v "$godot_bin")"
 python3 "$root_dir/tests/server_framework/directory_test.py" "$root_dir" "$test_dir" "$(command -v "$godot_bin")"
+
+python3 "$root_dir/tests/server_framework/web_admin_test.py" "$root_dir" "$test_dir" "$godot_bin"

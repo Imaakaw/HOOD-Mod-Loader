@@ -23,7 +23,15 @@ Si el instalador dejó `HOOD_Server.bat.new`, detén el servidor y reemplaza el 
 
 ### Panel del servidor y administración
 
-- Ejecuta `HOOD_Server_Control.bat` para abrir la página de control. La primera vez se crea `hood_server_control.token`; pégalo en la página para habilitar **Prender** y **Apagar**.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a64b76223077a1c376f08722f028d51782eb6ef12031f8381039d6b0d71258cd -->
+
+- Ejecuta HOOD_Server_Control.bat para abrir el control. Pulsa **Administrar jugadores** para abrir /admin; usa la misma clave del panel. La pestaña muestra los jugadores listos para jugar y permite expulsarlos, bloquear su IP, retirar un bloqueo o entregar un ítem por ID.
+- Reinicia el servidor tras actualizar el ModLoader; las acciones pasan al proceso del juego por archivos locales en la carpeta del servidor. Mantén esa carpeta en un disco local con permisos de escritura solo para usuarios de confianza. Los bloqueos por IP se guardan en hood_admin.bans.json: conserva ese archivo al actualizar. Una IP compartida puede afectar a varios jugadores. Las acciones de ítems indican cuántos entraron realmente en el inventario. Dar dinero requiere una API de saldo del jugador remoto que aún no está verificada.
+- Si el panel rechaza una clave antigua, mueve hood_server_control.token fuera de la carpeta e inicia de nuevo el panel. Se genera una clave aleatoria privada; no copies una de otra instalación.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - El panel web escucha solo en `127.0.0.1:8788`. En una VPS, ábrelo dentro de Escritorio remoto o usa un túnel SSH. No publiques ese puerto por HTTP.
 - La clave del panel dentro del juego está en `[admin].password` de `hood_server.cfg`. Si está vacía, el servidor genera una aleatoria en su próximo arranque. Entra al juego y pulsa **F8**; solo quien tenga esa clave obtiene la lista, expulsión, anuncios, guardado y apagado.
 - El apagado guarda el mundo y detiene el ciclo del launcher. **Node.js 18 o posterior** debe estar instalado para usar la página web.
@@ -81,7 +89,14 @@ If the installer created `HOOD_Server.bat.new`, stop the server and replace the 
 
 ### Server control and in-game administration
 
-- Run `HOOD_Server_Control.bat` to open the control page. On first launch it creates `hood_server_control.token`; paste that token into the page to enable **Start** and **Stop**.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7129b08597dc9b61e9148bfa403881db5d9fbab8481acec3333ed51a4e076869 -->
+
+- Run HOOD_Server_Control.bat to open server control, then select **Administrar jugadores** to open /admin. Use the same panel token to list ready players, kick, ban or unban an IP, and grant an item by ID. Remote money grants are unavailable until the game provides a verified per-player balance API.
+- Restart the dedicated server after updating the loader. Keep the server folder on a local filesystem writable only by trusted users. Retain hood_admin.bans.json on updates; bans apply to every player sharing the IP. If the panel rejects an old token, move hood_server_control.token aside and restart to generate a private key.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - The web panel listens only on `127.0.0.1:8788`. On a VPS, open it in Remote Desktop or use an SSH tunnel. Do not expose that port over plain HTTP.
 - The in-game admin key is `[admin].password` in `hood_server.cfg`. If it is empty, the server generates a random key on its next start. Join the game and press **F8**; only a player with that key can see the player list, kick, announce, save, or stop the server.
 - Shutdown saves the world and stops the launcher restart loop. **Node.js 18 or newer** is required for the web page.

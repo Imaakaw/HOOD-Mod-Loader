@@ -24,6 +24,7 @@
     button:disabled{opacity:.5;cursor:wait}
     .primary{background:var(--green);color:#101710}.danger{background:#71352f;color:#fff}.secondary{background:#303a34;color:var(--text)}
     #message{min-height:24px;color:var(--muted);font-size:13px;margin:12px 0 0}
+    .admin-link{display:inline-block;margin-top:12px;color:var(--green)}
     .notice{border-top:1px solid var(--line);margin-top:22px;padding-top:16px;color:var(--muted);font-size:12px}
     code{color:var(--gold);overflow-wrap:anywhere}
   </style>
@@ -45,6 +46,7 @@
       <button id="start" class="primary" disabled>Prender servidor</button>
       <button id="stop" class="danger" disabled>Apagar servidor</button>
     </div>
+    <a class="admin-link" href="/admin">Administrar jugadores →</a>
     <p id="message" role="status">La clave se guarda solo en esta pestaña.</p>
     <div class="notice">El panel escucha solo en esta computadora. Para administrarlo desde otra ubicación, entra a la VPS por Escritorio remoto o usa un túnel SSH. No publiques este puerto por HTTP.</div>
   </main>
@@ -64,9 +66,9 @@
       const running = data.state === "running";
       const starting = data.state === "starting";
       $("dot").className = "dot" + (running ? " running" : starting ? " starting" : "");
-      $("state").textContent = running ? "En línea" : starting ? "Iniciando…" : "Apagado";
+      $("state").textContent = running ? "En línea" : starting ? "Iniciando…" : data.state === "unknown" ? "No disponible" : "Apagado";
       $("meta").textContent = "UDP " + data.port + (data.pids?.length ? " · PID " + data.pids.join(", ") : "");
-      $("start").disabled = running || starting;
+      $("start").disabled = running || starting || data.state === "unknown";
       $("stop").disabled = !running && !starting;
     }
     async function refresh() {
@@ -76,9 +78,9 @@
     }
     $("connect").addEventListener("click", async () => {
       secret = $("token").value.trim();
-      sessionStorage.setItem("hood-control-password", secret);
       try {
         const data = await refresh();
+        sessionStorage.setItem("hood-control-password", secret);
         $("refresh").disabled = false;
         $("start").disabled = false;
         $("stop").disabled = false;
@@ -86,7 +88,7 @@
         say("Conectado al panel.");
       } catch (error) {
         secret = "";
-        sessionStorage.removeItem("hood-control-token");
+        sessionStorage.removeItem("hood-control-password");
         $("refresh").disabled = true;
         $("start").disabled = true;
         $("stop").disabled = true;

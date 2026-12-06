@@ -2,6 +2,7 @@ extends Node
 ## Starts an explicit headless ENet server and posts periodic heartbeats to a self-hosted directory.
 ## This is opt-in through --hood-server; ordinary game launches never become public servers.
 
+const WebAdmin := preload("res://hood_modloader/server_web_admin.gd")
 const ServerLaunch := preload("res://hood_modloader/server_launch.gd")
 const ServerFramework := preload("res://hood_modloader/server_framework.gd")
 const ServerDirectory := preload("res://hood_modloader/server_directory.gd")
@@ -36,6 +37,7 @@ var _save_timer: Timer
 var _stop_request_path := ""
 var _stopping := false
 var _stop_retry_at := 0
+var _web_admin: WebAdmin
 var _admin_password := ""
 var _admin_peers: Dictionary = {}
 var _admin_challenges: Dictionary = {}
@@ -82,6 +84,7 @@ func _ready() -> void:
 		loader.hood.player_ready.connect(_on_local_player_ready)
 	_server_files_dir = _requested_server_files_dir()
 	_stop_request_path = _server_files_dir.path_join("hood_server.stop")
+	multiplayer.peer_connected.connect(_web_check_ban)
 	if not Net.peer_left.is_connected(_on_admin_peer_left):
 		Net.peer_left.connect(_on_admin_peer_left)
 	if not Net.peer_ready.is_connected(_on_dedicated_peer_ready):
@@ -113,6 +116,7 @@ func start_if_requested() -> bool:
 	if not _claim_save_slot():
 		_fail_start("No safe save slot is available. Set save_slot in hood_server.cfg or free a slot.")
 		return true
+	_web_admin = WebAdmin.new(_server_files_dir, _web_player_action)
 	if not Net.host_game(_port, _max_players, _server_name):
 		_fail_start("Could not start ENet on UDP %d: %s" % [_port, Net.last_error])
 		return true
@@ -208,6 +212,9 @@ func _on_session_started() -> void:
 		return
 	if not _active:
 		return
+	if _web_admin != null and not _web_admin.start():
+		_fail_start("Could not read the web administration ban list.")
+		return
 	framework._session_started(_server_name, _port, _max_players)
 	# Recover peers that became ready before the session-start signal.
 	for peer_id in Net.peers.keys():
@@ -221,6 +228,8 @@ func _on_session_started() -> void:
 
 
 func _on_session_ended(_reason) -> void:
+	if _web_admin != null:
+		_web_admin.stop()
 	_timer.stop()
 	_heartbeat.cancel_request()
 	_request_busy = false
@@ -396,6 +405,8 @@ func _process(delta: float) -> void:
 				_remote_host_scan_deadline = 0
 	if not _active or _stopping or _stop_request_path.is_empty():
 		return
+	if _web_admin != null and framework.is_running() and Net.is_server():
+		_web_admin.tick(_admin_rows())
 	if not FileAccess.file_exists(_stop_request_path):
 		return
 	var now := Time.get_ticks_msec()
@@ -420,6 +431,8 @@ func _stop_dedicated(source: String) -> bool:
 	SaveGame._autosave_acc = 0.0
 	_stopping = true
 	_active = false
+	if _web_admin != null:
+		_web_admin.stop()
 	framework._session_ended()
 	if _timer != null:
 		_timer.stop()
@@ -432,11 +445,61 @@ func _stop_dedicated(source: String) -> bool:
 
 
 func _on_admin_peer_left(peer_id: int) -> void:
+	if _web_admin != null:
+		_web_admin.peer_left(peer_id)
 	framework._peer_left(peer_id)
 	_admin_peers.erase(peer_id)
 	_admin_challenges.erase(peer_id)
 	_admin_last_challenge.erase(peer_id)
 	_admin_failures.erase(peer_id)
+
+
+func _web_peer_address(peer_id: int) -> String:
+	if not multiplayer.get_peers().has(peer_id) or not multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		return ""
+	var transport := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	var peer := transport.get_peer(peer_id)
+	return peer.get_remote_address() if peer != null else ""
+
+
+func _web_check_ban(peer_id: int) -> void:
+	if _active and _web_admin != null and Net.is_server() and _web_admin.is_banned(_web_peer_address(peer_id)):
+		# Let the native connection signal finish before running the disconnect flow.
+		multiplayer.multiplayer_peer.disconnect_peer.call_deferred(peer_id)
+
+
+func _web_player_action(action: String, peer_id: int, row: Dictionary) -> Dictionary:
+	var info = Net.peers.get(peer_id)
+	if not _active or not Net.is_server() or peer_id <= NetUtil.SERVER_ID or not info is Dictionary or not info.get("ready", false):
+		return WebAdmin._error("El jugador ya no está disponible.")
+	match action:
+		"kick":
+			Net.kick(peer_id)
+			loader.log_info("web admin: kick peer %d" % peer_id)
+			return {"ok": true, "message": "Expulsión solicitada."}
+		"ban":
+			var address := _web_peer_address(peer_id)
+			if not _web_admin.ban(address):
+				return WebAdmin._error("No se pudo registrar el bloqueo por IP.")
+			# Every client sharing the blocked address is affected.
+			for id in multiplayer.get_peers():
+				if _web_admin.is_banned(_web_peer_address(id)):
+					Net.kick(id)
+			loader.log_info("web admin: IP ban for peer %d" % peer_id)
+			return {"ok": true, "message": "IP bloqueada."}
+		"give_item":
+			var world = WorldRuntime.current
+			var player: Node = world.players_root.get_node_or_null(str(peer_id)) if world != null and world.players_root != null else null
+			if not is_instance_valid(player) or int(player.get("peer_id")) != peer_id:
+				return WebAdmin._error("El personaje todavía no está disponible.")
+			var id := StringName(row["item"])
+			var count := int(row["count"])
+			if loader.hood.items.get_item(id) == null:
+				return WebAdmin._error("El ID de ítem no existe en el servidor.")
+			var remaining := clampi(int(loader.hood.items.give(id, count, player)), 0, count)
+			loader.log_info("web admin: gave %d of %s to peer %d" % [count - remaining, id, peer_id])
+			return {"ok": true, "message": "Entregados: %d de %d." % [count - remaining, count]}
+	return WebAdmin._error("Acción no admitida.")
 
 
 func _admin_digest(secret: String, nonce: String) -> String:
