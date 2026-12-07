@@ -33,15 +33,10 @@ func _init(api) -> void:
 
 ## The live quest list (static var, editable).
 func all() -> Array[Dictionary]:
-	if hood.loader.dedicated_launch:
-		return []
 	return QuestCatalog.QUESTS
 
 
 func add(quest: Dictionary, mod_id := "") -> bool:
-	if hood.loader.dedicated_launch:
-		hood.log_error("quests.add: missions are disabled on dedicated servers", mod_id)
-		return false
 	if not quest.has("id") or not quest.has("objectives"):
 		hood.log_error("quests.add: needs id and objectives", mod_id)
 		return false

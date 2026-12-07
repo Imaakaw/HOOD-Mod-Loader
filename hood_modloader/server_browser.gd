@@ -1,45 +1,57 @@
 extends RefCounted
-## SERVERS menu for a self-hosted public directory plus the existing saved ENet address list.
+## SERVERS (main menu, under PLAY): a server browser. Tabs ALL / RECENT / FAVORITES, a search box (type an
+## IP:port and press Enter to join it directly), FILTER (all / not full / with players), SORT (players / name),
+## and one row per server: emblem, name and message, tags, players. Click selects, double-click joins.
+## Public servers come from a self-hosted directory (server_directory/, see SERVER.md); favorites are kept in
+## user://hood_mods/servers.json and the last servers joined in servers_recent.json. Joining is the game's own
+## Net.join_game (the same as PLAY > JOIN).
 
-const ServerFavorites := preload("res://hood_modloader/server_favorites.gd")
-const ServerDownloads := preload("res://hood_modloader/server_downloads.gd")
-const ServerDirectory := preload("res://hood_modloader/server_directory.gd")
-const SandboxLaunch := preload("res://hood_modloader/sandbox_launch.gd")
-const NetSync := preload("res://hood_modloader/net_sync.gd")
 const FILE := "user://hood_mods/servers.json"
+const RECENT_FILE := "user://hood_mods/servers_recent.json"
 const DIRECTORY_FILE := "user://hood_mods/server_directory_url.txt"
 const WINDOW := &"hood_servers"
-const UNKNOWN_MODS := "Mods were downloaded but their active versions cannot be checked."
-const DIFFERENT_MODS := "Mods were downloaded but are not active or do not match."
+const RECENT_MAX := 12
+const LAN_PORT := 27099          # dedicated servers on this network announce themselves here (server_mode.gd)
+const LAN_FORGET_MS := 8000      # gone from the list 8 s after its last announcement
+const TABS := ["ALL", "RECENT", "FAVORITES"]
+const FILTERS := ["All servers", "Not full", "With players"]
+const SORTS := ["By players", "By name"]
 
 var loader
 var hood
-var _status: Label
-var _search_edit: LineEdit
-var _directory_edit: LineEdit
-var _server_list: VBoxContainer
-var _filter_button: Button
-var _sort_button: Button
-var _mode_button: Button
-var _favorites_button: Button
-var _favorites_only := false
-var _selected_mode := ""
-var _available_only := false
-var _sort_by_players := false
-var _directory_panel: VBoxContainer
-var _manual_panel: VBoxContainer
-var _manual_address: LineEdit
-var _manual_port: LineEdit
-var _manual_name: LineEdit
+var _tab := 0
+var _filter := 0
+var _sort := 0
+var _public: Array = []
+## The official public list: a plain file in the loader's GitHub repo (api/servers, same format as a directory's
+## /api/servers). Always shown in ALL, whatever directory the player set.
+const OFFICIAL_LIST := "https://raw.githubusercontent.com/Imaakaw/HOOD-Mod-Loader/main/api/servers"
+var _official: Array = []
+var _http_official: HTTPRequest
+var _selected := {}
 var _http: HTTPRequest
 var _http_busy := false
-var _directory_request_base := ""
-var _listed_directory_base := ""
-var _downloads: ServerDownloads
-var _join_pending := false
-var _public_servers: Array = []
-var _wide_layout := true
-var _isolated_destination: Dictionary = {}
+var joining_name := ""           # the server being joined, for the loading screen (join_screen.gd)
+var last_target := {}            # {address, port, name} of the last join: after a mod download the game rejoins it
+const PENDING := "user://hood_mods/pending_join.json"   # written by mod_download.gd before it restarts the game
+var _lan_in := PacketPeerUDP.new()
+var _lan_tried := false
+var _lan := {}                   # "server id:port" -> what it announced + address + "seen" msec
+# widgets of the open window
+var _tab_buttons: Array = []
+var _search: LineEdit
+var _filter_button: Button
+var _sort_button: Button
+var _list: VBoxContainer
+var _status: Label
+var _join_button: Button
+var _picked: Label
+var _add_panel: VBoxContainer
+var _add_address: LineEdit
+var _add_port: LineEdit
+var _add_name: LineEdit
+var _url_panel: HBoxContainer
+var _url_edit: LineEdit
 
 
 func _init(core) -> void:
@@ -48,678 +60,478 @@ func _init(core) -> void:
 	_http = HTTPRequest.new()
 	_http.timeout = 15.0
 	loader.add_child(_http)
-	_http.request_completed.connect(_on_directory_completed)
-	_downloads = ServerDownloads.new()
-	loader.add_child(_downloads)
+	_http.request_completed.connect(_on_directory)
+	_http_official = HTTPRequest.new()
+	_http_official.timeout = 15.0
+	loader.add_child(_http_official)
+	_http_official.request_completed.connect(func(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+		var parsed = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+		if parsed is Dictionary and parsed.get("servers") is Array:
+			_official = (parsed["servers"] as Array).slice(0, 200)
+			_fill())
+	_http_official.request(OFFICIAL_LIST)
 	hood.ui.add_menu_button("SERVERS", func() -> void: hood.ui.toggle(WINDOW), "loader", false, "PlayRow")
-	hood.ui.on_node("MainMenu", _compact_main_menu)
-	var viewport_size: Vector2 = loader.get_viewport().get_visible_rect().size
-	_wide_layout = viewport_size.x >= 760.0
-	var browser_width := minf(viewport_size.x - 48.0, 880.0)
-	hood.ui.window(WINDOW, "Servers", _build, {"width": browser_width})
-	Net.connection_failed.connect(func(reason: String) -> void:
-		var message := _t("Could not connect: %s") % reason
-		if SandboxLaunch.is_guest() and not is_instance_valid(_status):
-			hood.ui.toast(message, 2, 8.0)
-		else:
-			_say(message, true))
-	if SandboxLaunch.is_guest():
-		loader.mods_loaded.connect(func(_mods: Array) -> void:
-			_isolated_destination = SandboxLaunch.take_destination(loader.game_dir)
-			if not _isolated_destination.is_empty():
-				hood.ui.on_node("MainMenu", _on_isolated_menu), CONNECT_ONE_SHOT)
+	var wide: float = loader.get_viewport().get_visible_rect().size.x
+	hood.ui.window(WINDOW, "Servers", _build, {"width": clampf(wide - 64.0, 640.0, 980.0)})
+	Net.connection_failed.connect(func(reason: String) -> void: _say(_t("Could not connect: %s") % reason, true))
+	var poll := Timer.new()
+	poll.wait_time = 0.5
+	poll.autostart = true
+	loader.add_child(poll)
+	poll.timeout.connect(_poll_lan)
+	_resume_pending.call_deferred()
 
 
-# An extra native row makes the menu taller than the game's screen. Compact
-# the rows themselves so the container lays them out at their new height.
-func _compact_main_menu(menu: Node) -> void:
-	var play := menu.get_node_or_null(^"%PlayRow") as Control
-	var quit := menu.get_node_or_null(^"%QuitRow") as Control
-	if play == null or quit == null or play.get_parent() != quit.get_parent():
+## The game restarted after downloading a server's mods: join that server again once the menu is up (10 min at most).
+func _resume_pending() -> void:
+	if not FileAccess.file_exists(PENDING):
 		return
-	var rows := play.get_parent()
-	if rows.has_meta(&"hood_servers_compacted") or rows.get_node_or_null(^"ModRow_SERVERS") == null:
+	var d = JSON.parse_string(FileAccess.get_file_as_string(PENDING))
+	DirAccess.remove_absolute(PENDING)
+	if not d is Dictionary or Time.get_unix_time_from_system() - float(d.get("at", 0)) > 600.0:
 		return
-	rows.set_meta(&"hood_servers_compacted", true)
-	if rows is BoxContainer:
-		var spacing: int = rows.get_theme_constant("separation")
-		rows.add_theme_constant_override("separation", mini(spacing, 0))
-	for index in range(play.get_index(), quit.get_index() + 1):
-		_compact_menu_control(rows.get_child(index))
+	var tree: SceneTree = loader.get_tree()
+	for i in 120:
+		await tree.create_timer(0.5).timeout
+		var menu := UIManager.find_window(&"main_menu")
+		if menu != null and menu.is_open and tree.root.find_child("BootIntro", true, false) == null:
+			break
+	await tree.create_timer(1.0).timeout
+	loader.log_info("downloads: joining %s again with the new mods" % String(d.get("name", "")))
+	_join({"name": String(d.get("name", "")), "address": String(d.get("address", "")),
+		"port": int(d.get("port", Net.DEFAULT_PORT))})
 
 
-func _compact_menu_control(node: Node) -> void:
-	if node is Control:
-		var control := node as Control
-		control.custom_minimum_size.y *= 0.75
-		if control is Button or control is Label:
-			var font_size := control.get_theme_font_size("font_size")
-			if font_size > 0:
-				control.add_theme_font_size_override("font_size", maxi(1, roundi(font_size * 0.75)))
-		if control is BoxContainer:
-			var spacing := control.get_theme_constant("separation")
-			control.add_theme_constant_override("separation", mini(spacing, 0))
-	for child in node.get_children():
-		_compact_menu_control(child)
-
-
-func servers() -> Array:
-	if not FileAccess.file_exists(FILE):
-		return []
-	var data = JSON.parse_string(FileAccess.get_file_as_string(FILE))
-	var out: Array = []
-	if data is Array:
-		for row in data:
-			if row is Dictionary and String(row.get("address", "")) != "":
-				out.append({"name": String(row.get("name", "")), "address": String(row["address"]),
-					"port": int(row.get("port", Net.DEFAULT_PORT))})
-	return out
-
-
-func _save(rows: Array) -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(FILE.get_base_dir()))
-	var f := FileAccess.open(FILE, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(rows, "\t"))
-
+# ------------------------------------------------------------------------------------------------ window
 
 func _build(box: VBoxContainer, _w: Node) -> void:
 	var ui = hood.ui
-	var toolbar := HBoxContainer.new()
-	toolbar.add_theme_constant_override("separation", 12)
-	_search_edit = _edit("Search or enter IP:port")
-	_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(_search_edit)
-	_filter_button = ui.button("FILTER", _toggle_filter, UIThemeLegacy.FONT_MD)
-	_filter_button.tooltip_text = _t("Hide full servers")
-	_sort_button = ui.button("SORT", _toggle_sort, UIThemeLegacy.FONT_MD)
-	_sort_button.tooltip_text = _t("Sort by players")
-	toolbar.add_child(_filter_button)
-	toolbar.add_child(_sort_button)
-	_mode_button = ui.button("MODE: ALL", _cycle_mode, UIThemeLegacy.FONT_MD)
-	_mode_button.tooltip_text = _t("Filter servers by mode")
-	_favorites_button = ui.button("FAVORITES", _toggle_favorites_only, UIThemeLegacy.FONT_MD)
-	_favorites_button.tooltip_text = _t("Show only favorite servers")
-	if _wide_layout:
-		toolbar.add_child(_mode_button)
-		toolbar.add_child(_favorites_button)
-	toolbar.add_child(ui.button("REFRESH", _refresh_directory, UIThemeLegacy.FONT_MD))
-	box.add_child(toolbar)
-	if not _wide_layout:
-		var mode_row := HBoxContainer.new()
-		mode_row.add_child(_mode_button)
-		mode_row.add_child(_favorites_button)
-		box.add_child(mode_row)
-	_search_edit.text_changed.connect(func(_text: String) -> void: _fill_server_list())
-	_search_edit.text_submitted.connect(func(value: String) -> void: _join_search_query(value))
+	box.add_theme_constant_override("separation", 8)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 6)
+	_tab_buttons.clear()
+	for i in TABS.size():
+		var b: Button = ui.button(TABS[i], _set_tab.bind(i), UIThemeLegacy.FONT_MD)
+		_tab_buttons.append(b)
+		bar.add_child(b)
+	_search = _edit("Search, or type an IP:port and press Enter")
+	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_search.text_changed.connect(func(_s: String) -> void: _fill())
+	_search.text_submitted.connect(_join_typed)
+	bar.add_child(_search)
+	_filter_button = ui.button("", _next_filter, UIThemeLegacy.FONT_MD)
+	_sort_button = ui.button("", _next_sort, UIThemeLegacy.FONT_MD)
+	bar.add_child(_filter_button)
+	bar.add_child(_sort_button)
+	bar.add_child(ui.button("REFRESH", _refresh, UIThemeLegacy.FONT_MD))
+	box.add_child(bar)
 
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", _style(UIThemeLegacy.BG, 0))
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, clampf(loader.get_viewport().get_visible_rect().size.y - 400.0, 120.0, 340.0))
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0, 400)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	box.add_child(scroll)
-	_server_list = VBoxContainer.new()
-	_server_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_server_list.add_theme_constant_override("separation", 1)
-	scroll.add_child(_server_list)
+	frame.add_child(scroll)
+	_list = VBoxContainer.new()
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", 0)
+	scroll.add_child(_list)
+	box.add_child(frame)
 
-	var tools := HBoxContainer.new()
-	tools.add_theme_constant_override("separation", 8)
-	tools.add_child(ui.button("Directory URL", _toggle_directory_panel, UIThemeLegacy.FONT_MD))
-	tools.add_child(ui.button("ADD SERVER", _toggle_manual_panel, UIThemeLegacy.FONT_MD))
-	box.add_child(tools)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 8)
+	_picked = _label("", UIThemeLegacy.FONT_MD, UIThemeLegacy.TEXT_DIM)
+	_picked.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_picked.clip_text = true
+	foot.add_child(_picked)
+	foot.add_child(ui.button("ADD SERVER", func() -> void: _add_panel.visible = not _add_panel.visible, UIThemeLegacy.FONT_MD))
+	foot.add_child(ui.button("DIRECTORY", func() -> void: _url_panel.visible = not _url_panel.visible, UIThemeLegacy.FONT_MD))
+	_join_button = ui.button("JOIN", _join_selected, UIThemeLegacy.FONT_LG)
+	foot.add_child(_join_button)
+	box.add_child(foot)
 
-	_directory_panel = VBoxContainer.new()
-	_directory_panel.visible = false
-	_directory_panel.add_theme_constant_override("separation", 5)
-	var directory_line := HBoxContainer.new()
-	directory_line.add_theme_constant_override("separation", 6)
-	_directory_edit = _edit("Directory URL")
-	_directory_edit.text = _read_directory_url()
-	_directory_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	directory_line.add_child(_directory_edit)
-	directory_line.add_child(ui.button("REFRESH", _refresh_directory, UIThemeLegacy.FONT_MD))
-	_directory_panel.add_child(directory_line)
-	box.add_child(_directory_panel)
+	_add_panel = VBoxContainer.new()
+	_add_panel.visible = false
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 6)
+	_add_address = _edit("Address (IP or name)")
+	_add_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_add_port = _edit(str(Net.DEFAULT_PORT))
+	_add_port.text = str(Net.DEFAULT_PORT)
+	_add_port.custom_minimum_size.x = 90
+	_add_name = _edit("Server name (optional)")
+	_add_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(_add_address)
+	line.add_child(_add_port)
+	line.add_child(_add_name)
+	line.add_child(ui.button("SAVE", _save_added, UIThemeLegacy.FONT_MD))
+	_add_panel.add_child(line)
+	box.add_child(_add_panel)
 
-	_manual_panel = VBoxContainer.new()
-	_manual_panel.visible = false
-	_manual_panel.add_theme_constant_override("separation", 5)
-	var address_line := HBoxContainer.new()
-	address_line.add_theme_constant_override("separation", 6)
-	_manual_address = _edit("Address (IP or name)")
-	_manual_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_manual_port = _edit(str(Net.DEFAULT_PORT))
-	_manual_port.text = str(Net.DEFAULT_PORT)
-	_manual_port.custom_minimum_size.x = 90
-	address_line.add_child(_manual_address)
-	address_line.add_child(_manual_port)
-	_manual_panel.add_child(address_line)
-	_manual_name = _edit("Server name (optional)")
-	_manual_panel.add_child(_manual_name)
-	var manual_buttons := HBoxContainer.new()
-	manual_buttons.add_theme_constant_override("separation", 8)
-	manual_buttons.add_child(ui.button("JOIN", _join_manual, UIThemeLegacy.FONT_MD))
-	manual_buttons.add_child(ui.button("SAVE", _save_manual_server, UIThemeLegacy.FONT_MD))
-	_manual_panel.add_child(manual_buttons)
-	_manual_address.text_submitted.connect(func(_text: String) -> void: _join_manual())
-	box.add_child(_manual_panel)
+	_url_panel = HBoxContainer.new()
+	_url_panel.visible = false
+	_url_panel.add_theme_constant_override("separation", 6)
+	_url_edit = _edit("Directory URL")
+	_url_edit.text = _read_text(DIRECTORY_FILE)
+	_url_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_url_panel.add_child(_url_edit)
+	_url_panel.add_child(ui.button("REFRESH", _refresh, UIThemeLegacy.FONT_MD))
+	box.add_child(_url_panel)
 
-	_status = ui.text("", true)
+	_status = _label("", UIThemeLegacy.FONT_SM, UIThemeLegacy.TEXT_DIM)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_status)
-	_fill_server_list()
-	if _directory_edit.text != "":
-		_refresh_directory(false)
+	_set_tab(_tab)
+	if _read_text(DIRECTORY_FILE) != "":
+		_refresh()
 
 
-func _fill_server_list() -> void:
-	if _server_list == null or not is_instance_valid(_server_list):
+func _set_tab(i: int) -> void:
+	_tab = i
+	for k in _tab_buttons.size():
+		(_tab_buttons[k] as Button).add_theme_color_override("font_color",
+			UIThemeLegacy.ACCENT if k == i else UIThemeLegacy.TEXT_DIM)
+	_fill()
+
+
+func _next_filter() -> void:
+	_filter = (_filter + 1) % FILTERS.size()
+	_fill()
+
+
+func _next_sort() -> void:
+	_sort = (_sort + 1) % SORTS.size()
+	_fill()
+
+
+# ------------------------------------------------------------------------------------------------ list
+
+## Every server the current tab shows: {name, motd, address, port, players, max, tags}, deduplicated by address.
+func _rows() -> Array:
+	var out: Array = []
+	var seen := {}
+	var favs := {}
+	for f in _read_list(FILE):
+		favs[_key(f)] = true
+	var sources: Array
+	match _tab:
+		1: sources = _read_list(RECENT_FILE)
+		2: sources = _read_list(FILE)
+		_: sources = _lan.values() + _official + _public + _read_list(FILE)
+	for s in sources:
+		var row := _row_from(s)
+		if row.is_empty() or seen.has(_key(row)):
+			continue
+		seen[_key(row)] = true
+		row["fav"] = favs.has(_key(row))
+		out.append(row)
+	var q := _search.text.strip_edges().to_lower() if is_instance_valid(_search) else ""
+	out = out.filter(func(r: Dictionary) -> bool:
+		if q != "" and not ("%s %s %s %s" % [r["name"], r["motd"], r["address"], " ".join(r["tags"])]).to_lower().contains(q):
+			return false
+		if _filter == 1 and r["max"] > 0 and r["players"] >= r["max"]:
+			return false
+		return _filter != 2 or r["players"] > 0)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if _sort == 0 and a["players"] != b["players"]:
+			return a["players"] > b["players"]
+		return String(a["name"]).to_lower() < String(b["name"]).to_lower())
+	return out
+
+
+func _row_from(s: Variant) -> Dictionary:
+	if not s is Dictionary:
+		return {}
+	var address := _bare(String(s.get("address", "")))
+	var port := int(s.get("port", Net.DEFAULT_PORT))
+	if address == "" or port < 1 or port > 65535:
+		return {}
+	var tags := PackedStringArray()
+	if bool(s.get("lan", false)):
+		tags.append("LAN")
+	if String(s.get("game_version", "")) != "":
+		tags.append("HOOD " + String(s["game_version"]))
+	if String(s.get("loader_version", "")) != "":
+		tags.append("loader " + String(s["loader_version"]))
+	var name := String(s.get("name", "")).strip_edges()
+	return {"name": name if name != "" else _endpoint(address, port), "motd": String(s.get("motd", "")).strip_edges(),
+		"address": address, "port": port, "players": int(s.get("players", -1)), "max": int(s.get("max_players", 0)),
+		"tags": tags}
+
+
+func _fill() -> void:
+	if _list == null or not is_instance_valid(_list):
 		return
-	for child in _server_list.get_children():
-		child.queue_free()
-	var query: String = _search_edit.text.strip_edges().to_lower() if _search_edit != null else ""
-	var loaded := ServerFavorites.read()
-	var favorites: Array = loaded.get("items", [])
-	if not loaded["ok"]:
-		_server_list.add_child(hood.ui.text(_t("Could not read favorites. Check your local files."), true))
-		if _favorites_only:
-			return
-	_server_list.add_child(hood.ui.text_label("Public servers", UIThemeLegacy.FONT_MD, UIThemeLegacy.ACCENT))
-	var public_rows: Array = _public_servers.duplicate()
-	public_rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		if _sort_by_players:
-			var a_players := int(a.get("players", 0))
-			var b_players := int(b.get("players", 0))
-			if a_players != b_players:
-				return a_players > b_players
-		return String(a.get("name", "")).to_lower() < String(b.get("name", "")).to_lower())
-	var public_count := 0
-	for public_row: Dictionary in public_rows:
-		var public_address := String(public_row.get("address", "")).strip_edges()
-		var public_port := int(public_row.get("port", 0))
-		if public_address == "" or public_port < 1 or public_port > 65535:
-			continue
-		var id = public_row.get("id")
-		var identity := ServerFavorites.identity(_listed_directory_base, id) if id is String else {}
-		var is_favorite := ServerFavorites.contains(favorites, identity)
-		if _favorites_only and not is_favorite:
-			continue
-		var server_mode := ServerDirectory.mode(public_row.get("mode"))
-		if _selected_mode != "" and server_mode != _selected_mode:
-			continue
-		var public_players := int(public_row.get("players", 0))
-		var public_max := int(public_row.get("max_players", 0))
-		if _available_only and public_max > 0 and public_players >= public_max:
-			continue
-		var public_title := String(public_row.get("name", "")).strip_edges()
-		if public_title == "":
-			public_title = _endpoint(public_address, public_port)
-		var public_motd := String(public_row.get("motd", "")).strip_edges()
-		var game_version := String(public_row.get("game_version", "")).strip_edges()
-		var mod_version := String(public_row.get("loader_version", "")).strip_edges()
-		if not _matches_filter(query, public_title, public_address, public_motd + " " + game_version + " " + mod_version):
-			continue
-		var public_tags := PackedStringArray(["PUBLIC"])
-		if server_mode != "":
-			public_tags.append(ServerDirectory.mode_label(server_mode))
-		if game_version != "":
-			public_tags.append("HOOD " + game_version)
-		if mod_version != "":
-			public_tags.append("v" + mod_version)
-		var public_endpoint := _endpoint(public_address, public_port)
-		var public_subtitle := public_motd
-		if public_subtitle != "":
-			public_subtitle += "  |  "
-		public_subtitle += public_endpoint
-		var player_text := "%d/%d" % [public_players, public_max]
-		_add_server_card(public_title, public_subtitle, public_tags, player_text, public_motd,
-			_join_public.bind(public_address, public_port, String(public_row.get("id", "")),
-				public_row.get("shared_mods", false) == true, _listed_directory_base,
-				public_row.get("mod_requirements")), -1,
-			_toggle_favorite.bind(_listed_directory_base, id) if not identity.is_empty() else Callable(), is_favorite)
-		public_count += 1
-	if public_count == 0:
-		var public_empty := "No favorite servers currently listed." if _favorites_only else "No public servers found."
-		if not _favorites_only and _read_directory_url() == "" and query == "":
-			public_empty = "Set a directory URL, then press REFRESH."
-		_server_list.add_child(hood.ui.text(_t(public_empty), true))
-
-	if _favorites_only:
-		return
-	_server_list.add_child(hood.ui.rule())
-	_server_list.add_child(hood.ui.text_label("Saved servers", UIThemeLegacy.FONT_MD, UIThemeLegacy.ACCENT))
-	var saved_rows := servers()
-	var saved_count := 0
-	for i in saved_rows.size():
-		if _selected_mode != "":
-			continue
-		var saved_row: Dictionary = saved_rows[i]
-		var saved_address := String(saved_row.get("address", "")).strip_edges()
-		var saved_port := int(saved_row.get("port", Net.DEFAULT_PORT))
-		var saved_endpoint := _endpoint(saved_address, saved_port)
-		var saved_title := String(saved_row.get("name", "")).strip_edges()
-		if saved_title == "":
-			saved_title = saved_endpoint
-		if not _matches_filter(query, saved_title, saved_address, ""):
-			continue
-		_add_server_card(saved_title, saved_endpoint, PackedStringArray(["SAVED"]), "", "",
-			_join.bind(saved_address, saved_port), i)
-		saved_count += 1
-	if saved_count == 0:
-		_server_list.add_child(hood.ui.text(_t("Saved servers have no mode.") if _selected_mode != "" else _t("No saved servers."), true))
+	_filter_button.text = _t("FILTER") + ": " + _t(FILTERS[_filter])
+	_sort_button.text = _t("SORT") + ": " + _t(SORTS[_sort])
+	for c in _list.get_children():
+		c.queue_free()
+	var rows := _rows()
+	if rows.is_empty():
+		var empty := _label(_t(["No public servers found. Set a DIRECTORY or ADD SERVER.", "No recent servers.",
+			"No favorite servers yet: press the star on a server."][_tab]), UIThemeLegacy.FONT_MD, UIThemeLegacy.TEXT_MUTED)
+		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty.custom_minimum_size = Vector2(0, 80)
+		empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_list.add_child(empty)
+	for i in rows.size():
+		_list.add_child(_server_row(rows[i], i))
+	_show_selected()
 
 
-func _add_server_card(title: String, subtitle: String, tags: PackedStringArray, player_text: String,
-		tooltip: String, join_action: Callable, remove_index: int = -1,
-		favorite_action: Callable = Callable(), is_favorite := false) -> void:
-	var card := PanelContainer.new()
-	var card_style := StyleBoxFlat.new()
-	card_style.bg_color = Color(0.055, 0.065, 0.055, 0.96)
-	card_style.border_color = Color(0.23, 0.25, 0.19, 1.0)
-	card_style.border_width_bottom = 1
-	card_style.content_margin_left = 8
-	card_style.content_margin_right = 8
-	card_style.content_margin_top = 5
-	card_style.content_margin_bottom = 5
-	card.add_theme_stylebox_override("panel", card_style)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	card.add_child(row)
+func _server_row(r: Dictionary, i: int) -> Control:
+	var base := UIThemeLegacy.PANEL if i % 2 == 0 else UIThemeLegacy.BG
+	var selected := not _selected.is_empty() and _key(_selected) == _key(r)
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.add_theme_stylebox_override("panel", _style(UIThemeLegacy.PANEL_LIGHT if selected else base, 3 if selected else 0))
+	panel.mouse_entered.connect(func() -> void:
+		if _key(_selected) != _key(r):
+			panel.add_theme_stylebox_override("panel", _style(UIThemeLegacy.PANEL_HOVER, 0)))
+	panel.mouse_exited.connect(func() -> void:
+		if _key(_selected) != _key(r):
+			panel.add_theme_stylebox_override("panel", _style(base, 0)))
+	panel.gui_input.connect(func(e: InputEvent) -> void:
+		var click := e as InputEventMouseButton
+		if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+			_selected = r
+			if click.double_click:
+				_join(r)
+			else:
+				_fill())
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 12)
+	panel.add_child(line)
 
 	var emblem := PanelContainer.new()
-	emblem.custom_minimum_size = Vector2(32, 32)
+	emblem.custom_minimum_size = Vector2(38, 38)
 	emblem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var emblem_style := StyleBoxFlat.new()
-	emblem_style.bg_color = Color(0.16, 0.17, 0.12, 1.0)
-	emblem_style.border_color = Color(0.35, 0.32, 0.20, 1.0)
-	emblem_style.set_border_width_all(1)
-	emblem.add_theme_stylebox_override("panel", emblem_style)
-	var emblem_label := Label.new()
-	emblem_label.text = "H" if title.is_empty() else title.substr(0, 1).to_upper()
-	emblem_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	emblem_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	emblem_label.add_theme_font_override("font", UIThemeLegacy.font_title())
-	emblem_label.add_theme_font_size_override("font_size", 16)
-	emblem_label.add_theme_color_override("font_color", UIThemeLegacy.ACCENT)
-	emblem.add_child(emblem_label)
-	row.add_child(emblem)
+	emblem.add_theme_stylebox_override("panel", _style(Color.from_hsv(float(absi(hash(r["name"])) % 360) / 360.0, 0.55, 0.55), 0, 6))
+	var letter := _label(String(r["name"]).left(1).to_upper(), UIThemeLegacy.FONT_LG, UIThemeLegacy.TEXT)
+	letter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	letter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	emblem.add_child(letter)
+	line.add_child(emblem)
 
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	info.add_theme_constant_override("separation", 0)
-	var title_label := Label.new()
-	title_label.text = title
-	title_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	title_label.clip_text = true
-	title_label.add_theme_font_override("font", UIThemeLegacy.font_title())
-	title_label.add_theme_font_size_override("font_size", UIThemeLegacy.FONT_MD)
-	title_label.add_theme_color_override("font_color", UIThemeLegacy.TEXT)
-	var subtitle_label := Label.new()
-	subtitle_label.text = subtitle
-	subtitle_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	subtitle_label.clip_text = true
-	subtitle_label.add_theme_font_size_override("font_size", 13)
-	subtitle_label.add_theme_color_override("font_color", UIThemeLegacy.TEXT_DIM)
-	info.add_child(title_label)
-	info.add_child(subtitle_label)
-	row.add_child(info)
+	var title := _label(r["name"], UIThemeLegacy.FONT_MD, UIThemeLegacy.TEXT)
+	title.add_theme_font_override("font", UIThemeLegacy.font_title())
+	title.clip_text = true
+	info.add_child(title)
+	var motd := _label(r["motd"] if r["motd"] != "" else _endpoint(r["address"], r["port"]), UIThemeLegacy.FONT_SM,
+		UIThemeLegacy.TEXT_DIM)
+	motd.clip_text = true
+	info.add_child(motd)
+	line.add_child(info)
 
-	var tag_row := HBoxContainer.new()
-	tag_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tag_row.add_theme_constant_override("separation", 4)
-	for tag in tags:
-		tag_row.add_child(_tag_chip(tag))
-	if _wide_layout:
-		row.add_child(tag_row)
-	else:
-		info.add_child(tag_row)
-	if player_text != "":
-		var count_label := Label.new()
-		count_label.text = player_text
-		count_label.tooltip_text = _t("Players: %d/%d") % [int(player_text.get_slice("/", 0)), int(player_text.get_slice("/", 1))]
-		count_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		count_label.add_theme_font_size_override("font_size", 14)
-		count_label.add_theme_color_override("font_color", UIThemeLegacy.ACCENT)
-		row.add_child(count_label)
-	if favorite_action.is_valid():
-		var favorite_button: Button = hood.ui.button("FAV *" if is_favorite else "FAV", favorite_action, UIThemeLegacy.FONT_MD)
-		favorite_button.tooltip_text = _t("Remove favorite") if is_favorite else _t("Add favorite")
-		row.add_child(favorite_button)
-	if remove_index >= 0:
-		row.add_child(hood.ui.button("REMOVE", _remove_saved.bind(remove_index), UIThemeLegacy.FONT_MD))
-	row.add_child(hood.ui.button("JOIN", join_action, UIThemeLegacy.FONT_MD))
-	card.tooltip_text = subtitle if tooltip == "" else tooltip + "  |  " + subtitle
-	_server_list.add_child(card)
+	var tags := HBoxContainer.new()
+	tags.custom_minimum_size.x = 190
+	tags.add_theme_constant_override("separation", 4)
+	tags.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for tag in r["tags"]:
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", _style(Color(0, 0, 0, 0.35), 0, 3, 6))
+		chip.add_child(_label(tag, UIThemeLegacy.FONT_SM, UIThemeLegacy.TEXT_DIM))
+		tags.add_child(chip)
+	line.add_child(tags)
+
+	var count := _label("%d/%d" % [r["players"], r["max"]] if r["players"] >= 0 else "-", UIThemeLegacy.FONT_MD,
+		UIThemeLegacy.TEXT if r["players"] < 0 or r["max"] <= 0 or r["players"] < r["max"] else Color(1, 0.45, 0.35))
+	count.custom_minimum_size.x = 70
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if r["players"] > 0 and (r["max"] <= 0 or r["players"] < r["max"]):
+		count.add_theme_color_override("font_color", Color(0.55, 0.95, 0.6))
+	line.add_child(count)
+
+	var star := Button.new()
+	star.flat = true
+	star.text = "★" if r["fav"] else "☆"
+	star.focus_mode = Control.FOCUS_NONE
+	star.add_theme_font_size_override("font_size", UIThemeLegacy.FONT_LG)
+	star.add_theme_color_override("font_color", UIThemeLegacy.ACCENT if r["fav"] else UIThemeLegacy.TEXT_MUTED)
+	star.tooltip_text = _t("Favorite")
+	star.pressed.connect(_toggle_favorite.bind(r))
+	line.add_child(star)
+	return panel
 
 
-func _tag_chip(value: String) -> Control:
-	var chip := PanelContainer.new()
-	var chip_style := StyleBoxFlat.new()
-	chip_style.bg_color = Color(0.16, 0.18, 0.16, 1.0)
-	chip_style.content_margin_left = 5
-	chip_style.content_margin_right = 5
-	chip_style.content_margin_top = 1
-	chip_style.content_margin_bottom = 1
-	chip_style.corner_radius_top_left = 3
-	chip_style.corner_radius_top_right = 3
-	chip_style.corner_radius_bottom_left = 3
-	chip_style.corner_radius_bottom_right = 3
-	chip.add_theme_stylebox_override("panel", chip_style)
-	var label := Label.new()
-	var translated := _t(value)
-	label.text = translated if translated.length() <= 14 else translated.substr(0, 13) + "…"
-	chip.tooltip_text = translated
-	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	label.add_theme_font_size_override("font_size", 11)
-	label.add_theme_color_override("font_color", UIThemeLegacy.TEXT_DIM)
-	chip.add_child(label)
-	return chip
-
-
-func _toggle_filter() -> void:
-	_available_only = not _available_only
-	_filter_button.text = _t("FILTER") + (" *" if _available_only else "")
-	_filter_button.tooltip_text = _t("Show all servers") if _available_only else _t("Hide full servers")
-	_fill_server_list()
-
-
-func _toggle_favorites_only() -> void:
-	_favorites_only = not _favorites_only
-	_favorites_button.text = _t("FAVORITES") + (" *" if _favorites_only else "")
-	_favorites_button.tooltip_text = _t("Show all servers") if _favorites_only else _t("Show only favorite servers")
-	_fill_server_list()
-
-
-func _toggle_favorite(base: String, id: String) -> void:
-	var result := ServerFavorites.toggle(base, id)
-	if not result["ok"]:
-		_say(_t("Could not save favorites. Check your local files."), true)
+func _show_selected() -> void:
+	if _picked == null or not is_instance_valid(_picked):
 		return
-	_fill_server_list()
+	if _selected.is_empty():
+		_picked.text = _t("Select a server, then press JOIN (or double-click it).")
+		_join_button.disabled = true
+	else:
+		_picked.text = "%s  ·  %s" % [_selected["name"], _endpoint(_selected["address"], _selected["port"])]
+		_join_button.disabled = false
 
 
-func _cycle_mode() -> void:
-	var modes: Array = [""] + ServerDirectory.MODES
-	var index := (modes.find(_selected_mode) + 1) % modes.size()
-	_selected_mode = modes[index]
-	var name := _t("ALL") if _selected_mode == "" else _t(ServerDirectory.mode_label(_selected_mode))
-	_mode_button.text = _t("MODE") + ": " + name
-	_fill_server_list()
+# ------------------------------------------------------------------------------------------------ actions
+
+func _toggle_favorite(r: Dictionary) -> void:
+	var favs := _read_list(FILE)
+	var kept := favs.filter(func(f) -> bool: return _key(f) != _key(r))
+	if kept.size() == favs.size():
+		kept.append({"name": r["name"], "address": r["address"], "port": r["port"]})
+	_write_list(FILE, kept)
+	_fill()
 
 
-func _toggle_sort() -> void:
-	_sort_by_players = not _sort_by_players
-	_sort_button.text = _t("SORT") + (" *" if _sort_by_players else "")
-	_sort_button.tooltip_text = _t("Sort by name") if _sort_by_players else _t("Sort by players")
-	_fill_server_list()
-
-func _matches_filter(query: String, title: String, address: String, extra: String) -> bool:
-	return query == "" or (title + " " + address + " " + extra).to_lower().contains(query)
-
-
-func _toggle_directory_panel() -> void:
-	_directory_panel.visible = not _directory_panel.visible
-	if _directory_panel.visible:
-		_manual_panel.visible = false
-
-
-func _toggle_manual_panel() -> void:
-	_manual_panel.visible = not _manual_panel.visible
-	if _manual_panel.visible:
-		_directory_panel.visible = false
-
-
-func _join_manual() -> void:
-	_join(_manual_address.text, _port(_manual_port.text))
-
-
-func _save_manual_server() -> void:
-	var address := _manual_address.text.strip_edges()
+func _save_added() -> void:
+	var address := _bare(_add_address.text)
 	if address == "":
 		_say(_t("Enter an address first."), true)
 		return
-	var port := _port(_manual_port.text)
-	var rows := servers()
-	for i in rows.size():
-		var current: Dictionary = rows[i]
-		if String(current.get("address", "")).strip_edges().to_lower() == address.to_lower() and int(current.get("port", Net.DEFAULT_PORT)) == port:
-			rows[i] = {"name": _manual_name.text.strip_edges(), "address": address, "port": port}
-			_save(rows)
-			_manual_panel.visible = false
-			_fill_server_list()
-			return
-	rows.append({"name": _manual_name.text.strip_edges(), "address": address, "port": port})
-	_save(rows)
-	_manual_address.clear()
-	_manual_name.clear()
-	_manual_panel.visible = false
-	_fill_server_list()
+	var port := _port(_add_port.text)
+	if address.count(":") == 1:   # "1.2.3.4:27015" typed in the address box
+		port = _port(address.get_slice(":", 1))
+		address = address.get_slice(":", 0)
+	var row := {"name": _add_name.text.strip_edges(), "address": address, "port": port}
+	var favs := _read_list(FILE).filter(func(f) -> bool: return _key(f) != _key(row))
+	favs.append(row)
+	_write_list(FILE, favs)
+	_add_address.clear()
+	_add_name.clear()
+	_add_panel.visible = false
+	_set_tab(2)
 
 
-func _remove_saved(index: int) -> void:
-	var rows := servers()
-	if index < 0 or index >= rows.size():
+func _join_selected() -> void:
+	if not _selected.is_empty():
+		_join(_selected)
+
+
+## Enter in the search box: an address (IP, IP:port, [IPv6]:port) joins it directly.
+func _join_typed(value: String) -> void:
+	var s := _bare(value)
+	var port := Net.DEFAULT_PORT
+	var address := s
+	if s.begins_with("[") and s.find("]") > 0:
+		address = s.substr(1, s.find("]") - 1)
+		if s.find("]:") > 0:
+			port = _port(s.substr(s.find("]:") + 2))
+	elif s.count(":") == 1:
+		address = s.get_slice(":", 0)
+		port = _port(s.get_slice(":", 1))
+	if address.is_valid_ip_address() or s.count(".") >= 1 and not s.contains(" "):
+		_join({"name": "", "address": address, "port": port})
+
+
+func _join(r: Dictionary) -> void:
+	var address := String(r["address"]).strip_edges()
+	if address == "":
+		_say(_t("Enter an address first."), true)
 		return
-	rows.remove_at(index)
-	_save(rows)
-	_fill_server_list()
+	var recent := _read_list(RECENT_FILE).filter(func(f) -> bool: return _key(f) != _key(r))
+	recent.push_front({"name": String(r.get("name", "")), "address": address, "port": int(r["port"])})
+	_write_list(RECENT_FILE, recent.slice(0, RECENT_MAX))
+	var who := String(GameConfig.player_name).strip_edges()
+	_say(_t("Connecting to %s...") % _endpoint(address, int(r["port"])), false)
+	joining_name = String(r.get("name", "")).strip_edges()
+	if joining_name == "":
+		joining_name = _endpoint(address, int(r["port"]))
+	last_target = {"address": address, "port": int(r["port"]), "name": joining_name}
+	if not Net.join_game(address, int(r["port"]), who if who != "" else "Tenant"):
+		_say(_t("Could not connect: %s") % Net.last_error, true)
 
 
-func _refresh_directory(remember := true) -> void:
-	if _directory_edit == null or not is_instance_valid(_directory_edit):
-		return
-	var base := _directory_edit.text.strip_edges().trim_suffix("/")
+# ------------------------------------------------------------------------------------------------ directory
+
+func _refresh() -> void:
+	var base := (_url_edit.text if _url_edit != null and is_instance_valid(_url_edit) else _read_text(DIRECTORY_FILE)) \
+		.strip_edges().trim_suffix("/")
 	if base == "":
-		_directory_panel.visible = true
-		_public_servers.clear()
-		_fill_server_list()
 		_say(_t("Set a directory URL, then press REFRESH."), false)
+		if _url_panel != null:
+			_url_panel.visible = true
 		return
 	if not base.begins_with("https://") and not _is_local_http(base):
 		_say(_t("Public directory URLs must use HTTPS."), true)
 		return
-	if remember:
-		_save_directory_url(base)
+	_write_text(DIRECTORY_FILE, base)
 	if _http_busy:
-		_say(_t("Loading public servers..."), false)
 		return
 	_http_busy = true
-	_directory_request_base = base
 	_say(_t("Loading public servers..."), false)
-	var err := _http.request(base + "/api/servers", PackedStringArray(["Accept: application/json"]))
-	if err != OK:
+	if _http.request(base + "/api/servers", PackedStringArray(["Accept: application/json"])) != OK:
 		_http_busy = false
-		_say(_t("Could not reach the directory: %s") % str(err), true)
+		_say(_t("Could not reach the directory: %s") % base, true)
 
 
-func _on_directory_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+func _on_directory(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	_http_busy = false
-	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
-		_say(_t("Could not reach the directory: %s") % ("HTTP %d" % response_code), true)
+	var parsed = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+	if not parsed is Dictionary or not parsed.get("servers") is Array:
+		_say(_t("Could not reach the directory: %s") % ("HTTP %d" % code), true)
 		return
-	var parsed = JSON.parse_string(body.get_string_from_utf8())
-	if not (parsed is Dictionary):
-		_say(_t("Could not read the server directory: %s") % "invalid response", true)
-		return
-	var rows = parsed.get("servers", [])
-	if not (rows is Array):
-		_say(_t("Could not read the server directory: %s") % "invalid response", true)
-		return
-	_listed_directory_base = _directory_request_base
-	# Old HOOD-only directories do not send game_id.
-	_public_servers = rows.filter(func(row) -> bool:
-		if not row is Dictionary:
-			return false
-		var game_id = row.get("game_id", ServerDirectory.GAME_ID)
-		return game_id is String and game_id == ServerDirectory.GAME_ID)
-	_fill_server_list()
-	_say(_t("Servers found: %d") % _public_servers.size(), false)
+	_public = parsed["servers"]
+	_say(_t("Servers found: %d") % _public.size(), false)
+	_fill()
 
 
-func _read_directory_url() -> String:
-	if not FileAccess.file_exists(DIRECTORY_FILE):
-		return ServerDirectory.default_url()
-	return FileAccess.get_file_as_string(DIRECTORY_FILE).strip_edges().trim_suffix("/")
+# ------------------------------------------------------------------------------------------------ local network
+
+## Reads the announcements of dedicated servers on this network (and on this PC). The list redraws only when a
+## server appears, leaves, or its player count changes.
+func _poll_lan() -> void:
+	if not _lan_in.is_bound():
+		if _lan_tried:
+			return   # the port is taken (another HOOD on this PC listens): that copy shows the list
+		_lan_tried = true
+		if _lan_in.bind(LAN_PORT) != OK:
+			return
+	var now := Time.get_ticks_msec()
+	var changed := false
+	while _lan_in.get_available_packet_count() > 0:
+		var data = JSON.parse_string(_lan_in.get_packet().get_string_from_utf8())
+		var ip := _lan_in.get_packet_ip()
+		if not data is Dictionary or not data.get("info") is Dictionary:
+			continue
+		var info: Dictionary = (data["info"] as Dictionary).duplicate()
+		var id := "%s:%d" % [String(info.get("id", ip)), int(info.get("port", 0))]
+		var old: Dictionary = _lan.get(id, {})
+		# the same server is heard twice from this PC (broadcast + 127.0.0.1): keep 127.0.0.1, it always works here
+		info["address"] = "127.0.0.1" if ip == "127.0.0.1" or old.get("address", "") == "127.0.0.1" else ip
+		info["lan"] = true
+		info["seen"] = now
+		changed = changed or old.is_empty() or old.get("address") != info["address"] \
+			or int(old.get("players", -1)) != int(info.get("players", -1))
+		_lan[id] = info
+	for id in _lan.keys():
+		if now - int(_lan[id]["seen"]) > LAN_FORGET_MS:
+			_lan.erase(id)
+			changed = true
+	if changed:
+		_fill()
 
 
-func _save_directory_url(url: String) -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIRECTORY_FILE.get_base_dir()))
-	var file := FileAccess.open(DIRECTORY_FILE, FileAccess.WRITE)
-	if file != null:
-		file.store_string(url)
+# ------------------------------------------------------------------------------------------------ helpers
+
+func _read_list(path: String) -> Array:
+	var data = JSON.parse_string(_read_text(path)) if FileAccess.file_exists(path) else null
+	return data if data is Array else []
 
 
-func _join_search_query(value: String) -> void:
-	var entered := value.strip_edges()
-	if entered == "":
-		return
-	var address := entered
-	var port := Net.DEFAULT_PORT
-	if entered.begins_with("["):
-		var close := entered.find("]")
-		if close > 0:
-			address = entered.substr(1, close - 1)
-			if close + 1 < entered.length() and entered.substr(close + 1, 1) == ":":
-				var bracket_port := entered.substr(close + 2).to_int()
-				if bracket_port > 0 and bracket_port < 65536:
-					port = bracket_port
-	elif entered.count(":") == 1:
-		var separator := entered.rfind(":")
-		var typed_port := entered.substr(separator + 1).to_int()
-		if typed_port > 0 and typed_port < 65536:
-			address = entered.substr(0, separator)
-			port = typed_port
-	_join(address, port)
-
-func _join_public(address: String, port: int, id: String, has_downloads: bool, base: String, requirements = null) -> void:
-	if _join_pending:
-		return
-	if not has_downloads:
-		_join(address, port)
-		return
-	_join_pending = true
-	var dialog := ConfirmationDialog.new()
-	dialog.name = "HoodServerModDownload"
-	dialog.title = _t("Download server mods?")
-	dialog.dialog_text = _t("Download the server mods? Install the downloaded files manually.")
-	dialog.ok_button_text = _t("Download")
-	dialog.cancel_button_text = _t("Cancel")
-	loader.add_child(dialog)
-	dialog.canceled.connect(func() -> void:
-		_join_pending = false
-		dialog.queue_free(), CONNECT_ONE_SHOT)
-	dialog.confirmed.connect(func() -> void:
-		dialog.queue_free()
-		_download_and_join(address, port, id, base, requirements), CONNECT_ONE_SHOT)
-	dialog.popup_centered()
+func _write_list(path: String, rows: Array) -> void:
+	_write_text(path, JSON.stringify(rows, "\t"))
 
 
-func _download_and_join(address: String, port: int, id: String, base: String, requirements = null) -> void:
-	_say(_t("Downloading shared server mods…"), false)
-	var result: Dictionary = await _downloads.prepare(base, id, false)
-	if not result["ok"]:
-		_join_pending = false
-		loader.log_error("server mod preparation failed: " + str(result["error"]))
-		_say(_t(result["error"]), true)
-		return
-	if int(result["count"]) > 0:
-		loader.log_info("Verified shared server archives: " + ProjectSettings.globalize_path(result["folder"]))
-	var problem := _requirements_problem(requirements, int(result["count"]))
-	_join_pending = false
-	if problem != "":
-		var message := _t(problem)
-		if int(result["count"]) > 0 and problem == DIFFERENT_MODS:
-			message += "\n" + (_t("Copy the ZIP files from %s to HOOD/mods, restart HOOD, and try again.") % ProjectSettings.globalize_path(result["folder"]))
-		_say(message, true)
-		return
-	_join(address, port)
+func _read_text(path: String) -> String:
+	return FileAccess.get_file_as_string(path).strip_edges() if FileAccess.file_exists(path) else ""
 
 
-func _on_isolated_menu(menu: Node) -> void:
-	if menu is CanvasItem and not menu.is_visible_in_tree():
-		if not menu.visibility_changed.is_connected(_on_isolated_visibility.bind(menu)):
-			menu.visibility_changed.connect(_on_isolated_visibility.bind(menu))
-		return
-	_on_isolated_visibility.call_deferred(menu)
+func _write_text(path: String, text: String) -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(text)
 
 
-func _on_isolated_visibility(menu: Node) -> void:
-	if not is_instance_valid(menu) or (menu is CanvasItem and not menu.is_visible_in_tree()):
-		return
-	var destination := _isolated_destination
-	_isolated_destination = {}
-	if destination.is_empty():
-		return
-	var problem := _join_isolated(destination)
-	if problem != "":
-		hood.ui.toast(_t(problem), 2, 8.0)
-
-
-# A guest must have actually loaded the server's required mods before joining.
-func _join_isolated(destination: Dictionary) -> String:
-	var address = destination.get("address")
-	var port = destination.get("port")
-	if not address is String or not (port is int or port is float) or port < 1 or port > 65535 or port != int(port):
-		return "Invalid isolated server destination."
-	if not _valid_isolated_endpoint(address, int(port)):
-		return "Invalid isolated server destination."
-	var problem := _requirements_problem(destination.get("requirements"))
-	if problem != "":
-		return problem
-	if not _join(address, int(port)):
-		return "The isolated client could not connect. Open SERVERS to try again."
-	return ""
-
-
-static func _valid_isolated_endpoint(address: String, port: int) -> bool:
-	return port >= 1 and port <= 65535 and address.is_valid_ip_address() \
-		and not address.begins_with("127.") and address != "::1" and not address.contains("%")
-
-
-func _requirements_problem(requirements: Variant, archive_count := 1) -> String:
-	if not requirements is Dictionary or requirements.get("protocol") != 1 or not requirements.get("mods") is Dictionary:
-		return UNKNOWN_MODS
-	var remote: Dictionary = requirements["mods"]
-	if remote.size() > 64 or loader.net == null:
-		return UNKNOWN_MODS
-	var required_count := 0
-	var hash_pattern := RegEx.create_from_string("^[a-f0-9]{16}$")
-	for id in remote:
-		var row = remote[id]
-		if not id is String or id.is_empty() or id.length() > 64 or not row is Dictionary \
-				or not row.get("version") is String or not row.get("hash") is String or not row.get("mp") is String:
-			return UNKNOWN_MODS
-		if row["mp"] != "local":
-			required_count += 1
-			if hash_pattern.search(row["hash"]) == null:
-				return UNKNOWN_MODS
-	if required_count == 0 and archive_count > 0:
-		return UNKNOWN_MODS
-	var difference := NetSync.diff({"mods": remote}, loader.net.my_info())
-	if not NetSync.diff_is_empty(difference):
-		return DIFFERENT_MODS
-	return ""
-
-
-func _join(address: String, port: int) -> bool:
-	if _join_pending:
-		return false
-	address = address.strip_edges()
-	if address == "":
-		_say(_t("Enter an address first."), true)
-		return false
-	var who := String(GameConfig.player_name).strip_edges()
-	if who == "":
-		who = "Tenant"
-	_say(_t("Connecting to %s...") % _endpoint(address, port), false)
-	if not Net.join_game(address, port, who):
-		_say(_t("Could not connect: %s") % Net.last_error, true)
-		return false
-	return true
+static func _key(r: Variant) -> String:
+	return "%s:%d" % [_bare(String(r.get("address", ""))).to_lower(), int(r.get("port", Net.DEFAULT_PORT))] \
+		if r is Dictionary else ""
 
 
 func _say(text: String, bad: bool) -> void:
@@ -728,12 +540,40 @@ func _say(text: String, bad: bool) -> void:
 		_status.add_theme_color_override("font_color", Color(1, 0.45, 0.35) if bad else UIThemeLegacy.TEXT_DIM)
 
 
+func _label(text: String, size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_font_override("font", UIThemeLegacy.font_body())
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+
 func _edit(hint: String) -> LineEdit:
 	var e := LineEdit.new()
 	e.placeholder_text = _t(hint)
-	e.custom_minimum_size = Vector2(0, 32)
+	e.custom_minimum_size = Vector2(0, 34)
 	e.add_theme_font_size_override("font_size", UIThemeLegacy.FONT_MD)
+	e.add_theme_stylebox_override("normal", _style(UIThemeLegacy.BG, 0, 4, 10))
+	e.add_theme_stylebox_override("focus", _style(UIThemeLegacy.PANEL_LIGHT, 0, 4, 10))
 	return e
+
+
+## Flat box; `accent_left` draws the gold bar of the selected row.
+static func _style(color: Color, accent_left := 0, radius := 0, pad := 10) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = color
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = pad
+	s.content_margin_right = pad
+	s.content_margin_top = 6
+	s.content_margin_bottom = 6
+	if accent_left > 0:
+		s.border_width_left = accent_left
+		s.border_color = UIThemeLegacy.ACCENT
+	return s
 
 
 static func _port(s: String) -> int:
@@ -741,17 +581,21 @@ static func _port(s: String) -> int:
 	return p if p > 0 and p < 65536 else Net.DEFAULT_PORT
 
 
+## An address as people paste it ("http://1.2.3.4/", " host.com ") without the web parts: "1.2.3.4", "host.com".
+static func _bare(address: String) -> String:
+	var s := address.strip_edges()
+	for scheme in ["http://", "https://", "udp://"]:
+		if s.to_lower().begins_with(scheme):
+			s = s.substr(scheme.length())
+	return s.get_slice("/", 0)
+
+
 static func _endpoint(address: String, port: int) -> String:
-	var shown := address
-	if address.contains(":") and not address.begins_with("["):
-		shown = "[" + address + "]"
-	return "%s:%d" % [shown, port]
+	return ("[%s]:%d" if address.contains(":") else "%s:%d") % [address, port]
 
 
 static func _is_local_http(url: String) -> bool:
-	var re := RegEx.new()
-	re.compile("^http://(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::[0-9]+)?(?:/|$)")
-	return re.search(url) != null
+	return RegEx.create_from_string("^http://(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::[0-9]+)?(?:/|$)").search(url) != null
 
 
 func _t(s: String) -> String:

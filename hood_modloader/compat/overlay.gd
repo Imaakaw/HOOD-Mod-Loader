@@ -15,7 +15,9 @@ extends RefCounted
 const Gml := preload("res://hood_modloader/compat/gml/gml.gd")
 const FORMAT := 2
 const CACHE := "user://hood_cache"
-var cache_dir := CACHE
+const PACK := CACHE + "/hood_overlay.pck"
+const INFO := CACHE + "/hood_overlay.json"
+const BUILD := CACHE + "/overlay_build"
 const VROOT := "res://hood_overlay"
 const TEX := ["png", "jpg", "jpeg", "webp", "tga", "bmp", "svg"]
 const SND := ["ogg", "wav", "mp3"]
@@ -36,18 +38,18 @@ func build_and_mount(entries: Array, game_stamp: String) -> String:
 	if entries.is_empty():
 		return ""
 	var key := _key(entries, game_stamp)
-	var info := _read(cache_dir.path_join("hood_overlay.json"))
-	if String(info.get("key", "")) == key and FileAccess.file_exists(cache_dir.path_join("hood_overlay.pck")):
+	var info := _read(INFO)
+	if String(info.get("key", "")) == key and FileAccess.file_exists(PACK):
 		files = info.get("files", {})
-		if ProjectSettings.load_resource_pack(cache_dir.path_join("hood_overlay.pck"), true):
+		if ProjectSettings.load_resource_pack(PACK, true):
 			log_info.call("overlay cache hit: %d file(s)" % files.size())
 			return key
 	var t0 := Time.get_ticks_msec()
-	_clear(cache_dir.path_join("overlay_build"))
-	DirAccess.make_dir_recursive_absolute(cache_dir.path_join("overlay_build"))
+	_clear(BUILD)
+	DirAccess.make_dir_recursive_absolute(BUILD)
 	var packer := PCKPacker.new()
-	if packer.pck_start(cache_dir.path_join("hood_overlay.pck")) != OK:
-		log_error.call("cannot create " + cache_dir.path_join("hood_overlay.pck"))
+	if packer.pck_start(PACK) != OK:
+		log_error.call("cannot create " + PACK)
 		return ""
 	files = {}
 	for e: Dictionary in entries:
@@ -84,10 +86,10 @@ func build_and_mount(entries: Array, game_stamp: String) -> String:
 					replaced += 1
 		log_info.call("overlay: %d file(s), %d of them replace game files" % [n, replaced], mod_id)
 	packer.flush()
-	_write(cache_dir.path_join("hood_overlay.json"), JSON.stringify({"key": key, "files": files}, "\t"))
+	_write(INFO, JSON.stringify({"key": key, "files": files}, "\t"))
 	log_info.call("overlay pack built: %d file(s) in %d ms" % [files.size(), Time.get_ticks_msec() - t0])
-	if not ProjectSettings.load_resource_pack(cache_dir.path_join("hood_overlay.pck"), true):
-		log_error.call("failed to mount " + cache_dir.path_join("hood_overlay.pck"))
+	if not ProjectSettings.load_resource_pack(PACK, true):
+		log_error.call("failed to mount " + PACK)
 		return ""
 	return key
 
@@ -178,7 +180,7 @@ func _convert(packer: PCKPacker, dest: String, src: String, ext: String, mod_id:
 		res = f
 	var out_ext := "scn" if res is PackedScene else "res"
 	var name := (dest + "|" + src).sha256_text().left(24) + "." + out_ext
-	var built := cache_dir.path_join("overlay_build").path_join(name)
+	var built := BUILD.path_join(name)
 	if ResourceSaver.save(res, built) != OK:
 		log_error.call("cannot save converted " + src, mod_id)
 		return false
@@ -213,7 +215,7 @@ func _key(entries: Array, game_stamp: String) -> String:
 
 
 func _local(dest: String) -> String:
-	return cache_dir.path_join("overlay_build").path_join(dest.trim_prefix("res://").replace("/", "__"))
+	return BUILD.path_join(dest.trim_prefix("res://").replace("/", "__"))
 
 
 static func _own(n: Node, owner: Node) -> void:
@@ -222,8 +224,8 @@ static func _own(n: Node, owner: Node) -> void:
 		_own(c, owner)
 
 
-func _clear(dir: String) -> void:
-	if not dir.begins_with(cache_dir + "/") or not DirAccess.dir_exists_absolute(dir):
+static func _clear(dir: String) -> void:
+	if not dir.begins_with(CACHE + "/") or not DirAccess.dir_exists_absolute(dir):
 		return
 	for f in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(f))

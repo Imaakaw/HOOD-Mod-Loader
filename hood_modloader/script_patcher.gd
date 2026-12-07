@@ -7,7 +7,8 @@ extends RefCounted
 
 const Gdc := preload("res://hood_modloader/gdc_source.gd")
 const CACHE := "user://hood_cache"
-var cache_dir := CACHE
+const PACK := CACHE + "/hood_patches.pck"
+const INFO := CACHE + "/hood_patches.json"
 
 var log_info: Callable
 var log_error: Callable
@@ -23,12 +24,12 @@ var scripts: PackedStringArray = []  # scripts actually replaced
 ##   func + prepend           inserts lines at the top of `func <name>(...)`'s body
 ##   append                   adds text at the end of the script (new functions, inner classes)}
 func build_and_mount(patches: Array, cache_key: String) -> bool:
-	DirAccess.make_dir_recursive_absolute(cache_dir.path_join("build"))
+	DirAccess.make_dir_recursive_absolute(CACHE + "/build")
 	if patches.is_empty():
 		return true
 	if _try_cache(cache_key):
 		_log("patch cache hit: %d script(s), %d patch(es)" % [scripts.size(), applied.size()])
-		return ProjectSettings.load_resource_pack(cache_dir.path_join("hood_patches.pck"), true)
+		return ProjectSettings.load_resource_pack(PACK, true)
 
 	var by_script := {}
 	for p: Dictionary in patches:
@@ -38,8 +39,8 @@ func build_and_mount(patches: Array, cache_key: String) -> bool:
 		by_script[key].append(p)
 
 	var packer := PCKPacker.new()
-	if packer.pck_start(cache_dir.path_join("hood_patches.pck")) != OK:
-		_err("cannot create " + cache_dir.path_join("hood_patches.pck"))
+	if packer.pck_start(PACK) != OK:
+		_err("cannot create " + PACK)
 		return false
 	var t0 := Time.get_ticks_msec()
 	for script_path: String in by_script:
@@ -64,19 +65,19 @@ func build_and_mount(patches: Array, cache_key: String) -> bool:
 		# Godot names a remapped script after the file it read, and a class_name script must keep
 		# its registered path ("Class X hides a global script class" otherwise).
 		var rel := script_path.trim_prefix("res://")
-		var local := cache_dir.path_join("build").path_join(rel.replace("/", "__"))
+		var local := CACHE + "/build/" + rel.replace("/", "__")
 		_write(local, src)
 		_write(local + ".remap", "[remap]\n\npath=\"%s\"\n" % script_path)
 		packer.add_file(script_path, local)
 		packer.add_file(script_path + ".remap", local + ".remap")
 		scripts.append(script_path)
 	packer.flush()
-	_write(cache_dir.path_join("hood_patches.json"), JSON.stringify({"key": cache_key, "scripts": scripts, "applied": applied, "failed": failed}, "\t"))
+	_write(INFO, JSON.stringify({"key": cache_key, "scripts": scripts, "applied": applied, "failed": failed}, "\t"))
 	_log("patched %d script(s) with %d patch(es), %d failed, in %d ms" % [
 		scripts.size(), applied.size(), failed.size(), Time.get_ticks_msec() - t0])
 	if scripts.is_empty():
 		return true
-	return ProjectSettings.load_resource_pack(cache_dir.path_join("hood_patches.pck"), true)
+	return ProjectSettings.load_resource_pack(PACK, true)
 
 
 static func apply_patch(src: String, p: Dictionary) -> Dictionary:
@@ -128,9 +129,9 @@ static func apply_patch(src: String, p: Dictionary) -> Dictionary:
 
 
 func _try_cache(cache_key: String) -> bool:
-	if not FileAccess.file_exists(cache_dir.path_join("hood_patches.pck")) or not FileAccess.file_exists(cache_dir.path_join("hood_patches.json")):
+	if not FileAccess.file_exists(PACK) or not FileAccess.file_exists(INFO):
 		return false
-	var info = JSON.parse_string(FileAccess.get_file_as_string(cache_dir.path_join("hood_patches.json")))
+	var info = JSON.parse_string(FileAccess.get_file_as_string(INFO))
 	if typeof(info) != TYPE_DICTIONARY or info.get("key", "") != cache_key:
 		return false
 	scripts = PackedStringArray(info.get("scripts", []))

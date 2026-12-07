@@ -1,17 +1,14 @@
 extends Node
-## Warm the game's resource cache after world setup without starting a batch of concurrent imports.
-## Resources are held for the rest of the run so later NPC/vehicle spawns can reuse them.
+## Preload: when a game starts, every character model and every NPC and vehicle scene is loaded on a background
+## thread and kept in memory, so the first time someone of a kind appears the game doesn't stop to read it from
+## disk (that was a 30-50 ms stutter). Nothing is created or shown; the game uses its own cache as usual.
 
 const DIRS := ["res://assets/Characters", "res://scenes/npc", "res://scenes/vehicles"]
 const EXTS := ["glb", "tscn", "scn"]
-const WARMUP_DELAY_MS := 1500
 
 var loader
-var _paths := PackedStringArray()
-var _next := 0
-var _active := ""
-var _kept: Array[Resource] = []
-var _started := false
+var _pending: PackedStringArray = []
+var _kept: Array = []   # keeps them in the game's resource cache
 var _t0 := 0
 
 
@@ -20,53 +17,32 @@ func _ready() -> void:
 	set_process(false)
 
 
-## Called once the world is ready; leave the first frames to the game.
+## Called when a play session's world is ready (hood.world_ready).
 func start(_world = null) -> void:
-	if _started:
-		return
-	_started = true
+	if not _kept.is_empty() or not _pending.is_empty():
+		return   # already done this run
 	_t0 = Time.get_ticks_msec()
-	set_process(true)
-
-
-func _collect_paths() -> PackedStringArray:
-	var paths := PackedStringArray()
-	var seen := {}
 	for dir: String in DIRS:
-		if not DirAccess.dir_exists_absolute(dir):
-			continue
 		for f: String in DirAccess.get_files_at(dir):
-			var path := dir.path_join(f.trim_suffix(".import").trim_suffix(".remap"))
-			if path.get_extension() in EXTS and not seen.has(path):
-				paths.append(path)
-				seen[path] = true
-	return paths
+			var path: String = dir.path_join(f.trim_suffix(".import").trim_suffix(".remap"))
+			if path.get_extension() in EXTS and not path in _pending:
+				if ResourceLoader.load_threaded_request(path, "", true) == OK:
+					_pending.append(path)
+	set_process(not _pending.is_empty())
 
 
 func _process(_delta: float) -> void:
-	if Time.get_ticks_msec() - _t0 < WARMUP_DELAY_MS:
-		return
-	if _paths.is_empty() and _next == 0:
-		_paths = _collect_paths()
-	if not _active.is_empty():
-		var status := ResourceLoader.load_threaded_get_status(_active)
+	var i := 0
+	while i < _pending.size():
+		var status := ResourceLoader.load_threaded_get_status(_pending[i])
 		if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			return
+			i += 1
+			continue
 		if status == ResourceLoader.THREAD_LOAD_LOADED:
-			var resource := ResourceLoader.load_threaded_get(_active)
-			if resource != null:
-				_kept.append(resource)
-		_active = ""
-		# Do not consume one load and schedule the next on the same frame.
-		return
-	if _next < _paths.size():
-		var path := _paths[_next]
-		_next += 1
-		if ResourceLoader.load_threaded_request(path, "", false) == OK:
-			_active = path
-		return
-	_paths.clear()
-	set_process(false)
-	if loader != null:
-		loader.log_info("preloaded %d character model(s) and NPC/vehicle scene(s) over %d ms" % [_kept.size(),
-			Time.get_ticks_msec() - _t0])
+			_kept.append(ResourceLoader.load_threaded_get(_pending[i]))
+		_pending.remove_at(i)
+	if _pending.is_empty():
+		set_process(false)
+		if loader != null:
+			loader.log_info("preloaded %d character model(s) and NPC/vehicle scene(s) in %d ms" % [_kept.size(),
+				Time.get_ticks_msec() - _t0])

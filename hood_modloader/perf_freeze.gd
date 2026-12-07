@@ -388,8 +388,9 @@ func _consider(n: Node) -> void:
 	if not mover and not n is RigidBody3D and not _is_world_object(path):
 		return
 	if bool(_skip_cache[path]):
-		if mover:
+		if mover and not _never.has(n):
 			_never[n] = true   # a police car: its insides are left alone too
+			n.tree_exiting.connect(func(): _never.erase(n), CONNECT_ONE_SHOT)   # gone cars no longer pile up here
 		return
 	# inside a person or a car (its parts, its wheels) or inside one never touched: it follows that one
 	var p := n.get_parent()

@@ -21,7 +21,6 @@ const PROTECTED_FILES := ["override.cfg", "hood.exe", "hood.pck", "hood.console.
 const DOC_EXT := ["md", "txt"]   # readmes / changelogs next to override.cfg stay in the mod folder
 const AUTOLOAD_SECTIONS := ["autoload_prepend", "autoload"]
 const SKIP_SECTIONS := ["autoload_prepend", "autoload", "editor_plugins", "editor"]
-const ModGuard := preload("res://hood_modloader/security/mod_guard.gd")
 
 
 ## A classic mod's manifest (a folder with its own override.cfg), or {}.
@@ -120,13 +119,9 @@ static func sync(game_dir: String, mods: Array, log_info: Callable, log_error: C
 			wanted[String(m["id"])] = m
 	for id in deployed.keys():
 		if not wanted.has(id):
-			var result := _remove_files(game_dir, deployed[id])
-			log_info.call("classic mod off: %d file(s) taken away" % result["removed"], id)
-			_log_cleanup(result, id, log_error)
-			if result["retry"].is_empty():
-				deployed.erase(id)
-			else:
-				deployed[id] = result["retry"]
+			var n := _remove_files(game_dir, deployed[id])
+			log_info.call("classic mod off: %d file(s) taken away" % n, id)
+			deployed.erase(id)
 	var owner := {}
 	for id in deployed:
 		for rel in deployed[id]:
@@ -163,10 +158,7 @@ static func sync(game_dir: String, mods: Array, log_info: Callable, log_error: C
 			if FileAccess.file_exists(dest):
 				var current := _sha(FileAccess.get_file_as_bytes(dest))
 				if current == sha:
-					if mine.has(rel) and current == String(mine[rel]):
-						now[rel] = sha
-					else:
-						log_info.call("%s already exists with identical content; left in place" % rel, id)
+					now[rel] = sha
 					continue
 				if not mine.has(rel) or current != String(mine[rel]):
 					log_error.call("%s already exists and is not from this mod; left as is" % rel, id)
@@ -186,9 +178,7 @@ static func sync(game_dir: String, mods: Array, log_info: Callable, log_error: C
 		for rel in mine:
 			if not now.has(rel):
 				gone[rel] = mine[rel]
-		var result := _remove_files(game_dir, gone)
-		_log_cleanup(result, id, log_error)
-		now.merge(result["retry"])
+		_remove_files(game_dir, gone)
 		deployed[id] = now
 		if not replaces.is_empty():
 			wanted[id]["_replace"] = {"root": root, "prefix": "", "files": replaces}
@@ -261,10 +251,7 @@ static func _res_roots(dir: String) -> Dictionary:
 		checked += 1
 		if checked > 200:
 			break
-		var bytes := FileAccess.get_file_as_bytes(dir.path_join(rel))
-		if not ModGuard._valid_utf8(bytes):
-			continue
-		for m in re.search_all(bytes.get_string_from_utf8()):
+		for m in re.search_all(FileAccess.get_file_as_string(dir.path_join(rel))):
 			out[m.get_string(1)] = true
 	return out
 
@@ -295,21 +282,17 @@ static func _deployable(rel: String) -> bool:
 	return true
 
 
-## Removes files this loader placed, only if unchanged; keep failed deletions for a later retry.
-static func _remove_files(game_dir: String, files: Dictionary) -> Dictionary:
+## Removes files this loader placed, only if they are unchanged; then empty folders. Returns how many.
+static func _remove_files(game_dir: String, files: Dictionary) -> int:
 	var removed := 0
-	var retry := {}
-	var modified := []
 	var dirs := {}
 	for rel in files:
 		var dest := _dest(game_dir, String(rel))
 		if not FileAccess.file_exists(dest):
 			continue
 		if _sha(FileAccess.get_file_as_bytes(dest)) != String(files[rel]):
-			modified.append(rel)
 			continue   # someone changed it: leave it
-		var err := DirAccess.remove_absolute(dest)
-		if err == OK:
+		if DirAccess.remove_absolute(dest) == OK:
 			removed += 1
 			if String(rel).begins_with("user://"):
 				continue   # leave the data folder's own folders (mods/ ...) alone
@@ -317,22 +300,13 @@ static func _remove_files(game_dir: String, files: Dictionary) -> Dictionary:
 			while d != "":
 				dirs[d] = true
 				d = d.get_base_dir()
-		else:
-			retry[rel] = files[rel]
 	var ordered := dirs.keys()
 	ordered.sort_custom(func(a, b) -> bool: return String(a).length() > String(b).length())
 	for d in ordered:
 		var full := game_dir.path_join(d)
 		if DirAccess.get_files_at(full).is_empty() and DirAccess.get_directories_at(full).is_empty():
 			DirAccess.remove_absolute(full)
-	return {"removed": removed, "retry": retry, "modified": modified}
-
-
-static func _log_cleanup(result: Dictionary, id: String, log_error: Callable) -> void:
-	for rel in result["modified"]:
-		log_error.call("classic mod: %s was changed after installation; left in place" % rel, id)
-	for rel in result["retry"]:
-		log_error.call("classic mod: could not remove %s; will retry on next start" % rel, id)
+	return removed
 
 
 static func _dest(game_dir: String, key: String) -> String:
