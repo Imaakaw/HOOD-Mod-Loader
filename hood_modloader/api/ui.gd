@@ -24,8 +24,6 @@ extends RefCounted
 const HUD_SCRIPT := "res://scripts/ui/hud.gd"
 const MODS_WINDOW := &"hood_mods"
 const ModWindow := preload("res://hood_modloader/api/mod_window.gd")
-const SceneInspector := preload("res://hood_modloader/scene_inspector.gd")
-const INSPECTOR_WINDOW := &"hood_scene_inspector"
 
 var hood
 var _node_hooks: Array = []     # [{match, cb}]
@@ -33,7 +31,6 @@ var _menu_buttons: Array = []   # [{label, cb, accent, mod, after}]
 var _main_menu: Node
 var _windows := {}              # id -> {title, build, opts}
 var _hud_parts: Array = []      # [{make, mod}]
-var _inspector: SceneInspector
 
 
 func _init(api) -> void:
@@ -243,6 +240,44 @@ func _decorate_main_menu(menu) -> void:
 		_dump(quit_row.get_parent(), 0, 3)
 	for entry in _menu_buttons:
 		_add_menu_button(menu, entry)
+	_fit_menu.call_deferred(quit_row.get_parent())
+
+
+## The main menu is drawn on the in-game monitor; the loader's extra rows (SERVERS, MODS) make it taller than that
+## screen. Take back just the overflow: first from the gaps between rows, then from the rows' own height. The text
+## size is never touched.
+func _fit_menu(box: Control) -> void:
+	if not is_instance_valid(box) or not box.get_parent() is Control:
+		return
+	await box.get_tree().process_frame
+	var room := box.get_viewport().get_visible_rect().size.y - 8.0   # the monitor's screen, a little margin
+	var need := box.get_combined_minimum_size().y
+	var over := need - room
+	if over <= 0.0:
+		return
+	var rows: Array[Control] = []
+	for c in box.get_children():
+		if c is Control and (c as Control).visible:
+			rows.append(c)
+	var sep := box.get_theme_constant("separation")
+	var cut_gap := mini(sep, ceili(over / maxf(rows.size() - 1, 1)))
+	box.add_theme_constant_override("separation", sep - cut_gap)
+	over -= cut_gap * maxi(rows.size() - 1, 1)
+	var tall := rows.filter(func(r: Control) -> bool: return r.get_combined_minimum_size().y >= 40.0)
+	var cut_row := ceili(over / float(maxi(tall.size(), 1))) if over > 0.0 else 0
+	if cut_row > 0:
+		for r: Control in tall:
+			_shorten(r, cut_row)
+	hood.log_info("ui: main menu fitted to its screen (%.0f -> %.0f px of %.0f): gaps -%d px, rows -%d px" % [
+		need, box.get_combined_minimum_size().y, room + 8.0, cut_gap, cut_row])
+
+
+## Lower the minimum height of a menu row and of whatever inside it sets that height.
+static func _shorten(n: Node, px: int) -> void:
+	if n is Control and (n as Control).custom_minimum_size.y > px:
+		(n as Control).custom_minimum_size.y -= px
+	for c in n.get_children():
+		_shorten(c, px)
 
 
 func _add_menu_button(menu, entry: Dictionary) -> void:
@@ -391,20 +426,10 @@ func _build_mods_window(box: VBoxContainer, _w: Node) -> void:
 		list.add_child(rule())
 	box.add_child(button("OPEN MODS FOLDER", func() -> void:
 		OS.shell_open(ProjectSettings.globalize_path(loader.game_dir.path_join("mods"))), UIThemeLegacy.FONT_MD))
-	box.add_child(button("SCENE INSPECTOR", _open_scene_inspector, UIThemeLegacy.FONT_MD))
-	var foot := _t("HOOD Mod Loader %s  -  fingerprint %s") % [loader.VERSION, loader.get_fingerprint()]
+	var foot := _t("HOOD Mod Loader %s  -  fingerprint %s") % [loader.display_version(), loader.get_fingerprint()]
 	if not loader.patch_failures.is_empty():
 		foot += "  -  " + _t("%d patch error(s), see logs/hood_modloader.log") % loader.patch_failures.size()
 	box.add_child(text(foot, true))
-
-
-func _open_scene_inspector() -> void:
-	if not is_instance_valid(_inspector):
-		_inspector = SceneInspector.new(hood, self)
-		hood.add_child(_inspector)
-		window(INSPECTOR_WINDOW, "Scene Inspector", _inspector.build,
-			{"width": 640, "on_open": _inspector.on_open, "on_close": _inspector.on_close})
-	open(INSPECTOR_WINDOW)
 
 
 const GUARD_OK := Color(0.45, 0.85, 0.5)
@@ -546,6 +571,8 @@ func _maybe_whats_new(_menu: Node) -> void:
 func _build_whats_new(box: VBoxContainer, _w: Node, report: Dictionary) -> void:
 	var from := String(report.get("loader_from", ""))
 	var to := String(report.get("loader_to", ""))
+	if to == hood.loader.VERSION:
+		to = hood.loader.display_version()   # "v0.9-Wave"; the number stays in the report
 	if from == "" and not report.get("notes", []).is_empty():
 		box.add_child(title(_t("HOOD Mod Loader %s is installed.") % to))
 	elif from != "" and from != to:

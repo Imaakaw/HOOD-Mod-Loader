@@ -27,10 +27,13 @@ const PAUSE_WINDOW := "res://scripts/ui/pause_window.gd"
 const PED_PATH := "res://addons/pedestrian_ai/scripts/pedestrian_path.gd"
 const STORAGE := "res://scripts/gameplay/storage_volume.gd"
 const WORLD_PROP := "res://scripts/props/world_prop.gd"
+## The only game scripts that name the GodotSteam class directly (Steam.foo).
+const STEAM_USERS := ["res://scripts/autoload/net_manager.gd", "res://scripts/autoload/game_config.gd",
+	"res://scripts/core/graphics_api.gd"]
 
 
-static func list(dedicated := false) -> Array:
-	var patches := [
+static func list() -> Array:
+	return _no_steam() + [
 		# ---- phone: modifiable app list + hooks for mod apps
 		{"feature": "phone", "script": PHONE, "desc": "APPS becomes a static var",
 			"find": "const APPS: Array[Dictionary] = [", "replace": "static var APPS: Array[Dictionary] = ["},
@@ -64,8 +67,8 @@ static func list(dedicated := false) -> Array:
 		{"feature": "jobs", "script": JOBS_CATALOG, "desc": "TEMPLATES becomes a static var",
 			"find": "const TEMPLATES := {", "replace": "static var TEMPLATES := {"},
 
-		# ---- optional mod splash hook after the game's "made by" intro
-		{"feature": "splash", "script": BOOT_INTRO, "desc": "custom splash plays before the intro hands over", "optional": true,
+		# ---- loader splash: after the game's "made by" intro, "HOOD MOD LOADER BY JuCyCaaT" (splash/splash.gd)
+		{"feature": "splash", "script": BOOT_INTRO, "desc": "loader splash plays before the intro hands over", "optional": true,
 			"func": "_finish",
 			"prepend": "if not _done and not has_meta(&\"hood_splash\") and HoodModLoader.splash_wanted():\n"
 				+ "\tset_meta(&\"hood_splash\", true)\n"
@@ -112,6 +115,11 @@ static func list(dedicated := false) -> Array:
 			"find": "const FADE_HOLD := 0.28000000000000003\nconst FADE_DURATION := 1.45",
 			"replace": "const FADE_HOLD := 0.0\nconst FADE_DURATION := 0.35"},
 
+		# ---- joining: when the host's spawn of my character is lost (it often is: the client is busy loading), ask
+		#      again after 2 s instead of 12. Safe to repeat: the host ignores a second "ready" (_claimed) and takes at
+		#      most one "still no body" every 5 s.
+		{"feature": "fast_join", "script": BOOT, "desc": "ask for my character again after 2 s", "optional": true,
+			"find": "var player_nudge_seconds := PLAYER_NUDGE_SECONDS", "replace": "var player_nudge_seconds := 2.0"},
 		# ---- dedicated server: consume an explicit launcher flag before normal menu autostart handling.
 		{"feature": "dedicated_server", "script": BOOT, "desc": "dedicated server autostart", "func": "_handle_autostart",
 			"prepend": "if HoodModLoader.start_dedicated_server():\n\treturn true"},
@@ -210,9 +218,21 @@ static func list(dedicated := false) -> Array:
 			"func": "_physics_process",
 			"prepend": "if HoodModLoader.idle_throttle and sleeping and net_carried_by == 0 and (Engine.get_physics_frames() + get_instance_id()) % 4 != 0:\n\treturn"},
 	]
-	if dedicated:
-		# Keep the game's original constant data intact, but expose no active quests.
-		patches.append({"feature": "dedicated_no_quests", "script": QUEST_CATALOG, "desc": "empty dedicated quest catalog",
-			"find": "static var QUESTS: Array[Dictionary] = [",
-			"replace": "static var QUESTS: Array[Dictionary] = []\nconst _HOOD_INACTIVE_QUESTS: Array[Dictionary] = ["})
-	return patches
+
+
+## Without GodotSteam (no Steam DLLs: a server, Linux, a copy without Steam) the game's scripts don't compile, since they
+## name the class `Steam`. Each `Steam.x` becomes a lookup at run time; the game only reaches those lines after checking
+## that Steam exists, so nothing else changes. With Steam installed this list is empty and the scripts stay as they are.
+static func _no_steam() -> Array:
+	if ClassDB.class_exists(&"Steam"):
+		return []
+	var out: Array = []
+	for s in STEAM_USERS:
+		out.append({"feature": "no_steam", "script": s, "desc": "runs without Steam", "optional": true,
+			"regex": "\\bSteam\\.(?=[A-Za-z_])", "replace": "Engine.get_singleton(&\"Steam\")."})
+	# Steam lobbies make their own network peer (only reached with Steam): build it by name, untyped
+	out.append({"feature": "no_steam", "script": STEAM_USERS[0], "desc": "Steam peer built by name", "optional": true,
+		"regex": "var (\\w+) := SteamMultiplayerPeer\\.new\\(\\)", "replace": "var $1 = ClassDB.instantiate(&\"SteamMultiplayerPeer\")"})
+	out.append({"feature": "no_steam", "script": STEAM_USERS[0], "desc": "Steam peer result typed", "optional": true,
+		"regex": "var err := peer\\.", "replace": "var err: int = peer."})
+	return out

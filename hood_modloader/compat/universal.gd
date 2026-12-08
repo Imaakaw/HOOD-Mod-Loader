@@ -15,7 +15,6 @@ extends RefCounted
 
 const Classic := preload("res://hood_modloader/classic_mods.gd")
 const Gml := preload("res://hood_modloader/compat/gml/gml.gd")
-const ModGuard := preload("res://hood_modloader/security/mod_guard.gd")
 const UNPACKED := "user://hood_mods/unpacked"
 const STAMP := ".hood_unpacked"
 const MAX_DEPTH := 3
@@ -37,8 +36,6 @@ static func detect(mod_dir: String, folder: String, game_dir: String, log_error:
 	var out: Array = []
 	# 1. HOOD Mod Loader mods
 	for d in _dirs_with(mod_dir, "mod.json", 0):
-		if _utf16_manifest(String(d).path_join("mod.json"), log_error):
-			continue
 		var data = JSON.parse_string(FileAccess.get_file_as_string(String(d).path_join("mod.json")))
 		if typeof(data) != TYPE_DICTIONARY or not data.has("id"):
 			log_error.call("invalid manifest (needs a JSON object with \"id\"): " + String(d).path_join("mod.json"))
@@ -51,8 +48,6 @@ static func detect(mod_dir: String, folder: String, game_dir: String, log_error:
 		return out
 	# 2. Godot Mod Loader mods
 	for d in _dirs_with(mod_dir, "mod_main.gd", 0):
-		if _utf16_manifest(String(d).path_join("manifest.json"), log_error):
-			continue
 		var m := Gml.manifest(d)
 		if not m.is_empty():
 			m["_dir"] = d
@@ -89,16 +84,6 @@ static func detect(mod_dir: String, folder: String, game_dir: String, log_error:
 	return out
 
 
-static func _utf16_manifest(path: String, log_error: Callable) -> bool:
-	if not FileAccess.file_exists(path):
-		return false
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null or not ModGuard.is_utf16(file.get_buffer(mini(4, file.get_length()))):
-		return false
-	log_error.call("UTF-16 manifest: %s; save it as UTF-8 and reload the mod" % path)
-	return true
-
-
 ## A .zip's HOOD Mod Loader layout: "mods/<name>/mod.json" inside -> "<name>" (mounted as it is), else "".
 static func zip_pack_name(zip_path: String) -> String:
 	var zr := ZIPReader.new()
@@ -116,8 +101,8 @@ static func zip_pack_name(zip_path: String) -> String:
 
 ## Unpacks a downloaded zip to user://hood_mods/unpacked/<name>/ unless it is already there (same zip).
 ## Returns the folder, or "" if it wasn't unpacked. `guard_scan` runs first and returns false to stop.
-static func unpack(zip_path: String, guard_scan: Callable, log_error: Callable, unpacked_root := UNPACKED) -> String:
-	var dest := unpacked_root.path_join(unpacked_name(zip_path, unpacked_root != UNPACKED))
+static func unpack(zip_path: String, guard_scan: Callable, log_error: Callable) -> String:
+	var dest := UNPACKED.path_join(unpacked_name(zip_path))
 	var stamp := "%d:%d" % [FileAccess.get_modified_time(zip_path), _size(zip_path)]
 	if FileAccess.file_exists(dest.path_join(STAMP)) and FileAccess.get_file_as_string(dest.path_join(STAMP)) == stamp:
 		return dest
@@ -150,20 +135,18 @@ static func unpack(zip_path: String, guard_scan: Callable, log_error: Callable, 
 	return dest
 
 
-static func unpacked_name(zip_path: String, scoped := false) -> String:
-	if scoped:
-		return zip_path.sha256_text()
+static func unpacked_name(zip_path: String) -> String:
 	var n := Classic._slug(zip_path.get_file().get_basename())
 	return n if n != "" else "mod"
 
 
 ## Removes unpacked folders whose zip is gone. `keep` = names still in use.
-static func clean_unpacked(keep: Dictionary, unpacked_root := UNPACKED) -> void:
-	if not DirAccess.dir_exists_absolute(unpacked_root):
-		return
-	for d in DirAccess.get_directories_at(unpacked_root):
+static func clean_unpacked(keep: Dictionary) -> void:
+	if not DirAccess.dir_exists_absolute(UNPACKED):
+		return   # no zip mod was ever unpacked
+	for d in DirAccess.get_directories_at(UNPACKED):
 		if not keep.has(d):
-			_rmtree(unpacked_root.path_join(d))
+			_rmtree(UNPACKED.path_join(d))
 
 
 ## Every file a folder holds (relative paths), skipping tool folders.

@@ -26,11 +26,7 @@ var no_loader_peers := {}          # host side: peers that joined without the lo
 var shared := {}                   # mod id -> {key: value}, owned by the host
 var _handlers := {}                # "mod|channel" -> [Callable(from_id, data)]
 var _shared_handlers := {}         # mod id -> [Callable(key, value)]
-var _shared_events: Array = []
-var _emitting_shared := false
 var block_mismatch := false
-var _client_session := false
-var _client_generation := 0
 
 
 func _ready() -> void:
@@ -146,8 +142,6 @@ func send_to(peer_id: int, mod_id: String, channel: String, data: Variant = null
 
 
 func send_to_host(mod_id: String, channel: String, data: Variant = null) -> bool:
-	if not _small(data):
-		return false
 	if is_host():
 		_deliver(my_id(), mod_id, channel, data)
 		return true
@@ -168,18 +162,16 @@ func broadcast(mod_id: String, channel: String, data: Variant = null) -> int:
 func share(mod_id: String, key: String, value: Variant) -> bool:
 	if not is_host() or not _small(value):
 		return false
-	var stored = _copy_shared(value)
-	(shared.get_or_add(mod_id, {}) as Dictionary)[key] = stored
-	# Queue this update before callbacks can publish a newer value for the same key.
+	(shared.get_or_add(mod_id, {}) as Dictionary)[key] = value
+	_emit_shared(mod_id, key, value)
 	if is_online():
 		for id in loader_peers:
-			_shared_set.rpc_id(int(id), mod_id, key, stored)
-	_emit_shared(mod_id, key, stored)
+			_shared_set.rpc_id(int(id), mod_id, key, value)
 	return true
 
 
 func get_shared(mod_id: String, key: String, fallback: Variant = null) -> Variant:
-	return _copy_shared((shared.get(mod_id, {}) as Dictionary).get(key, fallback))
+	return (shared.get(mod_id, {}) as Dictionary).get(key, fallback)
 
 
 func on_shared(mod_id: String, callback: Callable) -> void:
@@ -189,34 +181,29 @@ func on_shared(mod_id: String, callback: Callable) -> void:
 # ------------------------------------------------------------------ handshake
 
 func _on_connected_to_server() -> void:
-	_client_generation += 1
-	_client_session = true
-	# Locally shared values do not belong to the remote host's session.
-	shared.clear()
 	host_info = {}
 	last_diff = {}
 	host_without_loader = false
 	_hello.rpc_id(1, my_info())
 	status_changed.emit()
-	_watch_host_answer(_client_generation)
+	_watch_host_answer()
 
 
-## While the city loads nothing gets through, so only judge the host's silence once the world is up.
-func _watch_host_answer(generation: int) -> void:
+## While the city loads nothing gets through, so only judge the host's silence once MY character is in the world:
+## a dedicated server answers about then, well after the city itself is up (it was "world_ready": a false warning).
+func _watch_host_answer() -> void:
 	var world_up := [false]
-	var on_world := func(_w) -> void: world_up[0] = true
+	var on_world := func(_p) -> void: world_up[0] = true
 	if loader.hood != null:
-		loader.hood.world_ready.connect(on_world, CONNECT_ONE_SHOT)
+		loader.hood.player_ready.connect(on_world, CONNECT_ONE_SHOT)
 	var waited := 0.0
-	while generation == _client_generation and not world_up[0] and waited < LOAD_WAIT and is_online() and host_info.is_empty():
+	while not world_up[0] and waited < LOAD_WAIT and is_online() and host_info.is_empty():
 		await get_tree().create_timer(1.0, true).timeout
 		waited += 1.0
-	if loader.hood != null and loader.hood.world_ready.is_connected(on_world):
-		loader.hood.world_ready.disconnect(on_world)
-	if generation != _client_generation or not host_info.is_empty() or not is_online():
-		return
+	if loader.hood != null and loader.hood.player_ready.is_connected(on_world):
+		loader.hood.player_ready.disconnect(on_world)
 	await get_tree().create_timer(HELLO_WAIT, true).timeout
-	if generation == _client_generation and is_online() and not multiplayer.is_server() and host_info.is_empty():
+	if is_online() and not multiplayer.is_server() and host_info.is_empty():
 		host_without_loader = true
 		_tell("The host doesn't use HOOD Mod Loader: your mods only work on your side.", 2)
 		status_changed.emit()
@@ -248,9 +235,7 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 func _reset_client() -> void:
-	var was_client := _client_session or not host_info.is_empty() or host_without_loader
-	_client_session = false
-	_client_generation += 1
+	var was_client := not host_info.is_empty() or host_without_loader
 	loader_peers.clear()
 	peer_diffs.clear()
 	no_loader_peers.clear()
@@ -259,7 +244,6 @@ func _reset_client() -> void:
 	host_without_loader = false
 	if was_client:
 		shared.clear()   # those values belonged to the host we just left
-		_shared_events.clear()
 	status_changed.emit()
 
 
@@ -296,11 +280,8 @@ func _welcome(info: Dictionary, d: Dictionary, host_shared: Dictionary) -> void:
 		var values = host_shared[mod_id]
 		if values is Dictionary:
 			for key in values:
-				if not _small(values[key]):
-					continue
-				var stored = _copy_shared(values[key])
-				(shared.get_or_add(String(mod_id), {}) as Dictionary)[String(key)] = stored
-				_emit_shared(String(mod_id), String(key), stored)
+				(shared.get_or_add(String(mod_id), {}) as Dictionary)[String(key)] = values[key]
+				_emit_shared(String(mod_id), String(key), values[key])
 	if diff_is_empty(d):
 		loader.log_info("multiplayer: same mods as the host")
 		_tell("Same mods as the host.", 1)
@@ -313,52 +294,29 @@ func _welcome(info: Dictionary, d: Dictionary, host_shared: Dictionary) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _msg(mod_id: String, channel: String, data: Variant) -> void:
 	var from := multiplayer.get_remote_sender_id()
-	if (multiplayer.is_server() and not loader_peers.has(from)) or not _small(data):
+	if multiplayer.is_server() and not loader_peers.has(from):
 		return
 	_deliver(from, mod_id, channel, data)
 
 
 @rpc("authority", "call_remote", "reliable")
 func _shared_set(mod_id: String, key: String, value: Variant) -> void:
-	if not _small(value):
-		return
-	var stored = _copy_shared(value)
-	(shared.get_or_add(mod_id, {}) as Dictionary)[key] = stored
-	_emit_shared(mod_id, key, stored)
+	(shared.get_or_add(mod_id, {}) as Dictionary)[key] = value
+	_emit_shared(mod_id, key, value)
 
 
 # ------------------------------------------------------------------ internals
 
 func _deliver(from: int, mod_id: String, channel: String, data: Variant) -> void:
-	if not loader.is_mod_loaded(mod_id):
+	if mod_id != "loader" and not loader.is_mod_loaded(mod_id):   # "loader": its own messages (mod_download.gd)
 		return
 	for cb in _handlers.get(mod_id + "|" + channel, []):
 		(cb as Callable).call(from, data)
 
 
 func _emit_shared(mod_id: String, key: String, value: Variant) -> void:
-	_shared_events.append([mod_id, key, _copy_shared(value)])
-	if _emitting_shared:
-		return
-	_emitting_shared = true
-	while not _shared_events.is_empty():
-		var event: Array = _shared_events.pop_front()
-		var handlers: Array = (_shared_handlers.get(event[0], []) as Array).duplicate()
-		for cb in handlers:
-			(cb as Callable).call(event[1], _copy_shared(event[2]))
-	_emitting_shared = false
-
-
-# Shared state is host-owned: mutations outside share() must not alter a snapshot.
-func _copy_shared(value: Variant) -> Variant:
-	if value is Array or value is Dictionary:
-		return value.duplicate(true)
-	if typeof(value) in [TYPE_PACKED_BYTE_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT64_ARRAY,
-			TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT64_ARRAY, TYPE_PACKED_STRING_ARRAY,
-			TYPE_PACKED_VECTOR2_ARRAY, TYPE_PACKED_VECTOR3_ARRAY, TYPE_PACKED_COLOR_ARRAY,
-			TYPE_PACKED_VECTOR4_ARRAY]:
-		return value.duplicate()
-	return value
+	for cb in _shared_handlers.get(mod_id, []):
+		(cb as Callable).call(key, value)
 
 
 func _small(data: Variant) -> bool:
