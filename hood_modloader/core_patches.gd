@@ -29,11 +29,18 @@ const STORAGE := "res://scripts/gameplay/storage_volume.gd"
 const WORLD_PROP := "res://scripts/props/world_prop.gd"
 ## The only game scripts that name the GodotSteam class directly (Steam.foo).
 const STEAM_USERS := ["res://scripts/autoload/net_manager.gd", "res://scripts/autoload/game_config.gd",
-	"res://scripts/core/graphics_api.gd"]
+	"res://scripts/core/graphics_api.gd", "res://scripts/core/mod_workshop.gd"]
 
 
 static func list() -> Array:
 	return _no_steam() + [
+		# ---- the game's own mod loader (0.14.36+) runs inside ours: it must not start the mods ours runs
+		{"feature": "native_mods", "script": "res://scripts/autoload/mod_loader.gd", "desc": "leave our mods to us",
+			"optional": true, "func": "_wants",
+			"prepend": "var _hml: Object = Engine.get_meta(&\"hood_loader\", null)\nif _hml != null and _hml.call(&\"owns_mod\", row):\n\trow[\"note\"] = \"Runs with HOOD Mod Loader (F10)\"\n\treturn false"},
+		{"feature": "native_mods", "script": "res://scripts/ui/menu_mods_window.gd", "desc": "its mods apply right away",
+			"optional": true, "find": "Turning one on or off applies after a restart.",
+			"replace": "Turning one on or off applies right away."},
 		# ---- phone: modifiable app list + hooks for mod apps
 		{"feature": "phone", "script": PHONE, "desc": "APPS becomes a static var",
 			"find": "const APPS: Array[Dictionary] = [", "replace": "static var APPS: Array[Dictionary] = ["},
@@ -115,6 +122,12 @@ static func list() -> Array:
 			"find": "const FADE_HOLD := 0.28000000000000003\nconst FADE_DURATION := 1.45",
 			"replace": "const FADE_HOLD := 0.0\nconst FADE_DURATION := 0.35"},
 
+		# ---- items: someone ate / drank / used an item (server, after the game accepted it) -> hood.effects.on_use
+		{"feature": "item_used", "script": PLAYER, "desc": "tell mods when an item is used", "optional": true,
+			"find": "\t_rpc_eaten.rpc(item_id)\n", "replace": "\t_rpc_eaten.rpc(item_id)\n\tHoodModLoader.item_used(self, item_id)\n"},
+		{"feature": "item_used", "script": PLAYER, "desc": "tell mods when someone smokes", "optional": true,
+			"find": "\tnet_smoking = true\n\t_rpc_smoke_sound.rpc()\n",
+			"replace": "\tnet_smoking = true\n\t_rpc_smoke_sound.rpc()\n\tif inventory.selected_item() != null:\n\t\tHoodModLoader.item_used(self, inventory.selected_item().id)\n"},
 		# ---- joining: when the host's spawn of my character is lost (it often is: the client is busy loading), ask
 		#      again after 2 s instead of 12. Safe to repeat: the host ignores a second "ready" (_claimed) and takes at
 		#      most one "still no body" every 5 s.
@@ -188,12 +201,8 @@ static func list() -> Array:
 		# ---- busy bases in multiplayer (net_relief.gd): printer racks, grow pots and water pumps sent a full reliable
 		#      update to every player on each $1 / sprinkler top-up / 1% of tank; now at most every few seconds, with
 		#      the newest state. "+$" pop-ups and sprinkler effects only for players near them.
-		{"feature": "printer_net", "script": PRINTER_RACK, "desc": "rack state at most every 4 s while printing", "optional": true,
-			"find": "\tif dirty:\n\t\t_broadcast_state()\n",
-			"replace": "\tif dirty:\n\t\tHoodModLoader.relief.send(self, &\"state\", 4000, _broadcast_state)\n"},
-		{"feature": "printer_net", "script": PRINTER_RACK, "desc": "+$ pop-ups for nearby players only", "optional": true,
-			"func": "_notify_print_pops",
-			"prepend": "if HoodModLoader.relief.printer_pops(self, index, count):\n\treturn"},
+		# printer_net (rack state every 4 s, "+$" pop-ups only near the printer): removed, HOOD 0.14.36 does both itself
+		# (money_printer_rack.gd _update_ticking / _send_prints / PRINT_POP_REACH).
 		{"feature": "pot_net", "script": GROW_POT, "desc": "sprinkler water synced at most every 5 s", "optional": true,
 			"find": "\twater = clampf(water + amount, 0.0, 100.0)\n\t_broadcast()\n",
 			"replace": "\twater = clampf(water + amount, 0.0, 100.0)\n\tHoodModLoader.relief.send(self, &\"water\", 5000, _broadcast)\n"},

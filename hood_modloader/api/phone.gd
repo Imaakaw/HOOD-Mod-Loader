@@ -49,6 +49,7 @@ func add_app(def: Dictionary, mod_id := "") -> bool:
 	if list.is_read_only():
 		hood.log_error("phone feature unavailable (phone patch failed)", mod_id)
 		return false
+	hood.claim("phone app", id, mod_id)
 	def = def.duplicate()
 	def["_mod"] = mod_id
 	apps[id] = def

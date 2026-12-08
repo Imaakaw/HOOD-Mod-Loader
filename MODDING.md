@@ -1,5 +1,7 @@
 # HOOD Mod Loader: guía para crear mods
 
+> **Guías completas, paso a paso:** [docs/guias](docs/guias/README.md) (español) · [docs/guides](docs/guides/README.md) (English).
+
 Versión 0.2.2, para HOOD 0.14.x (Godot 4.7.2).
 
 ## Instalación
@@ -8,7 +10,7 @@ Versión 0.2.2, para HOOD 0.14.x (Godot 4.7.2).
 2. Arranca HOOD. En el menú principal aparece **MODS**, y **F10** abre la misma ventana dentro de la partida.
 3. En la ventana MODS, cada mod tiene un botón **ENABLE / DISABLE**. La elección se guarda en `%APPDATA%\Godot\app_userdata\HOOD\hood_mods\mod_states.json`, se aplica al reiniciar y tiene prioridad sobre `"enabled"` en `mod.json`. Los mods de ejemplo vienen desactivados.
 4. Para quitarlo, borra `override.cfg` y `hood_modloader/`. Para arrancar sin mods, usa el parámetro `--no-mods` o crea un archivo `mods/DISABLE_MODS`.
-5. El loader no incluye una pantalla de splash. Un mod puede registrar una pantalla opcional mediante el hook descrito en [la guía](docs/splash-assets.md).
+5. Al arrancar, después del "made by" del juego sale la pantalla del loader (HOOD MOD LOADER BY JuCyCaaT). Se salta con ESPACIO. Para quitarla: parámetro `--no-splash` o archivo `mods/NO_SPLASH`. Tiempos y canción en `hood_modloader/splash/splash.json`.
 
 Log del loader: `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log`. Los errores de GDScript aparecen en `godot.log`, en la misma carpeta.
 
@@ -130,6 +132,73 @@ Para saber qué nodos tiene una interfaz, crea el archivo `mods/HOOD_DUMP_UI` y 
 
 ### Trabajos: `hood.jobs`
 `hood.jobs.template(id)` devuelve una copia editable de un trabajo del juego, y `hood.jobs.add_template("mi_job", t, mod.id)` lo registra.
+
+### Efectos (drogas, alcohol, golpes): `hood.effects`
+
+```gdscript
+hood.effects.on_use(&"mi_droga", func(player, item_id):     # en el servidor: alguien la comió, bebió o fumó ("*" = cualquiera)
+	hood.effects.screen("colors", 45.0, 0.9, player)         # solo lo ve ese jugador
+	hood.effects.screen("wobble", 45.0, 0.6, player)
+	hood.effects.hallucinate("clones", 30.0, player)          # ve a la gente de alrededor repetida
+	hood.effects.collapse(player, 10.0))                      # cae al suelo convulsionando: lo ven TODOS
+hood.effects.clear()                                          # quita los efectos de pantalla en este PC
+```
+
+Pantalla: `wobble` (imagen ondulada), `colors` (colores que cambian), `double` (visión doble), `tunnel` (bordes oscuros),
+`blur` (desenfoque). Fuerza 0..1 (hasta 1.5), entran en 1,5 s y salen en 3 s, se pueden sumar. Lo de la pantalla y las
+alucinaciones solo pasa en el PC del afectado; el cuerpo en el suelo es real para todos. Sin `player` se aplica a ti.
+Ejemplo completo: `mods/drug_effects` (Blunt, Lean y Strange Pill, F8 da uno de cada).
+
+## Convivencia con el cargador oficial del juego (HOOD 0.14.36+)
+
+HOOD trae ahora su propio cargador de mods (formato oficial y Steam Workshop). Con HOOD Mod Loader instalado los dos
+funcionan a la vez:
+
+- Un `mod.json` **con** `"mod_api"` es un mod oficial: lo activa la ventana MODS del juego y puedes publicarlo en la
+  Workshop desde ahí (el equipo de HOOD lo revisa).
+- **Sin** `"mod_api"` es un mod de este loader (con la API `hood`, parches, multijugador...): lo carga este loader y
+  la ventana del juego lo muestra como "Runs with HOOD Mod Loader (F10)".
+- La ventana MODS del juego tiene arriba el botón **HOOD MOD LOADER ›** que abre la nuestra (también F10).
+
+## Consola de desarrollo y recarga en caliente
+
+**Consola:** la tecla debajo de Esc (`º`, `` ` `` o `²` según el teclado). Muestra en vivo el log del loader y del juego
+(errores en rojo con el archivo y la línea de tu mod) y ejecuta lo que escribas:
+
+```
+help                          lista de comandos
+mods                          todos los mods y su estado
+reload mi_mod                 reinicia ese mod ahora (sin nombre: todos)
+dev on / dev off              recarga en caliente sí / no (se recuerda)
+clear                         limpia la consola
+hood.items.give("pistol", 1)  cualquier expresión: hood, player, loader, world, tree
+player.global_position
+hood.effects.screen("colors", 10)
+```
+
+Flechas arriba/abajo: historial. Mientras está abierta el personaje no se mueve.
+
+**Recarga en caliente** (`dev on`, un archivo `mods/HOOD_DEV` o la opción de arranque `--hood-dev`): guarda cualquier
+archivo de tu mod y en menos de un segundo el mod se reinicia, **sin cerrar el juego**. Si tu código tiene un error,
+sale en rojo con la línea; cuando lo arreglas y guardas, vuelve solo. Mod Guard revisa el código nuevo antes de
+ejecutarlo.
+
+Lo que registraste con `hood` (objetos, botones del menú, partes del HUD, ventanas, mensajes de red, `on_use`, contenido
+del mapa…) se olvida y se registra otra vez, sin duplicados. Lo que creaste por tu cuenta fuera de tu mod:
+
+```gdscript
+hood.track(mi_nodo, mod.id)       # se borra solo al recargar
+func _mod_unload() -> void:       # o límpialo tú: se llama justo antes de recargar
+	mi_timer.queue_free()
+```
+
+Lo mismo pasa cuando el jugador activa o desactiva tu mod en MODS: se aplica al momento, sin reiniciar (salvo mods
+con parches propios, paquetes `.pck`, archivos de reemplazo, mods clásicos o en una partida online). Por eso conviene
+que tu mod sepa arrancar con la partida ya empezada y limpiar en `_mod_unload()`.
+
+Para lo que dependa del mundo usa `hood.world.on_ready(func(world): ...)`: si el mundo ya está cargado se ejecuta al
+momento, así también funciona al recargar en mitad de una partida. Los cambios en `mod.json` y los mods clásicos o de
+Godot Mod Loader necesitan reiniciar el juego.
 
 ## Parchear cualquier script del juego
 

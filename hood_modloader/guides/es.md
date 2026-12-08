@@ -74,4 +74,4 @@ Cada mod se revisa antes de ejecutarse. Si el tuyo necesita algo poco habitual (
 
 ## Más
 
-Referencia completa de la API: [MODDING.md](../../MODDING.md) (español) y [README.md](../../README.md) (inglés y español).
+Guías completas paso a paso: [docs/guias](../../docs/guias/README.md). Referencia de la API: [MODDING.md](../../MODDING.md) (español) y [README.md](../../README.md) (inglés y español).

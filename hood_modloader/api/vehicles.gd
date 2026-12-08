@@ -53,6 +53,7 @@ func add_to_dealer(row: Dictionary, mod_id := "") -> bool:
 		var pic_path := "%s/%s.png" % [CarDealerCatalog.PICTURE_DIR, entry["id"]]
 		_keep[pic_path] = row["picture"]
 		(row["picture"] as Texture2D).take_over_path(pic_path)
+	hood.claim("dealer car", String(entry["id"]), mod_id)
 	remove_from_dealer(entry["id"])
 	rows.append(entry)
 	CarDealerCatalog._stats_cache.erase(entry["id"])

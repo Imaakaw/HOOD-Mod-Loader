@@ -49,16 +49,44 @@ func build_and_mount(patches: Array, cache_key: String) -> bool:
 			for p: Dictionary in by_script[script_path]:
 				_fail_patch(p, "decompile failed: " + str(dec["error"]))
 			continue
-		var src: String = dec["source"]
+		var vanilla: String = dec["source"]
+		var src := vanilla
 		var changed := false
-		for p: Dictionary in by_script[script_path]:
-			var res := apply_patch(src, p)
-			if res["ok"]:
-				src = res["source"]
-				changed = true
+		var touched: Array = []   # mods (not "core") whose changes this script already holds
+		var list: Array = by_script[script_path]
+		var i := 0
+		while i < list.size():
+			# one mod's patches on this script go in together or not at all (core patches: one by one)
+			var mod := String(list[i].get("mod", "?"))
+			var group: Array = []
+			while i < list.size() and String(list[i].get("mod", "?")) == mod and (mod != "core" or group.is_empty()):
+				group.append(list[i])
+				i += 1
+			var before := src
+			var done: Array = []
+			var bad := {}
+			for p: Dictionary in group:
+				var res := apply_patch(src, p)
+				if res["ok"]:
+					src = res["source"]
+					done.append(p)
+				elif bool(p.get("optional", false)) or mod == "core":
+					_fail_patch(p, res["error"])
+				else:
+					bad = {"p": p, "error": res["error"]}
+					break
+			if not bad.is_empty():
+				src = before   # never half of a mod's changes to a script: that is what crashes games
+				var others := touched.filter(func(t) -> bool: return t != mod)
+				# its target is in the game's own script, so another mod changed that spot first: a clash
+				var clash: bool = not others.is_empty() and bool(apply_patch(vanilla, bad["p"])["ok"])
+				_fail_patch(bad["p"], String(bad["error"]), others if clash else [], group.size())
+				continue
+			for p: Dictionary in done:
 				applied.append({"script": script_path, "mod": p.get("mod", "?"), "desc": p.get("desc", "")})
-			else:
-				_fail_patch(p, res["error"])
+				changed = true
+			if not done.is_empty() and mod != "core" and not touched.has(mod):
+				touched.append(mod)
 		if not changed:
 			continue
 		# The patched source goes at the script's ORIGINAL path, and the .remap points at itself:
@@ -138,14 +166,30 @@ func _try_cache(cache_key: String) -> bool:
 	applied = info.get("applied", [])
 	failed = info.get("failed", [])
 	for f: Dictionary in failed:
-		_err("[%s] patch failed on %s: %s (%s)" % [f.get("mod"), f.get("script"), f.get("error"), f.get("desc")])
+		_report(f)
 	return true
 
 
-func _fail_patch(p: Dictionary, error: String) -> void:
-	var row := {"script": p.get("script", ""), "mod": p.get("mod", "?"), "desc": p.get("desc", ""), "error": error}
+## clash_with: other mods that changed the same code first. dropped: how many of this mod's changes to the script were left out.
+func _fail_patch(p: Dictionary, error: String, clash_with: Array = [], dropped := 1) -> void:
+	var row := {"script": p.get("script", ""), "mod": p.get("mod", "?"), "desc": p.get("desc", ""), "error": error,
+		"conflict": clash_with, "dropped": dropped, "optional": bool(p.get("optional", false))}
 	failed.append(row)
-	if bool(p.get("optional", false)):
+	_report(row)
+
+
+## One failed patch in the log (also when it comes back from the patch cache).
+func _report(row: Dictionary) -> void:
+	var clash_with: Array = row.get("conflict", [])
+	var dropped := int(row.get("dropped", 1))
+	var error := String(row.get("error", ""))
+	if not clash_with.is_empty():
+		_err("[%s] its %d change(s) to %s were NOT applied: %s already changed the same code. The game keeps running; keep only one of these mods" % [
+			row["mod"], dropped, row["script"], ", ".join(PackedStringArray(clash_with))])
+	elif dropped > 1:
+		_err("[%s] patch failed on %s: %s (%s); none of its %d changes to that script were applied" % [
+			row["mod"], row["script"], error, row["desc"], dropped])
+	elif bool(row.get("optional", false)):
 		_log("[%s] optional patch skipped on %s: %s" % [row["mod"], row["script"], error])
 	else:
 		_err("[%s] patch failed on %s: %s (%s)" % [row["mod"], row["script"], error, row["desc"]])

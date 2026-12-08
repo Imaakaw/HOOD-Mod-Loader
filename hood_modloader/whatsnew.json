@@ -274,5 +274,25 @@
 			"Ortak oyunda sesli sohbet: konuşmak için V'yi basılı tut, diğerleri seni karakterinden duyar (uzaktan daha kısık). Oyunun AYARLAR menüsünden açılıp kapanır. Araçlar artık senin için de fren yapıyor ve yoldan çekildikten sonra 2 sn bekliyor.",
 			"Çok sayıda para basma makinesi, saksı ve su pompası olan çok oyunculu oyunlarda daha az gecikme. Düzeltildi: kimse bakmasa da makineler ve bitkiler çalışmaya devam ediyor."
 		]
+	},
+	"0.9.10": {
+		"en": [
+			"Drug effects for mods (hood.effects): wavy picture, drifting colours, double vision, tunnel vision and blur that only the affected player sees, hallucinated copies of the people around you, and collapsing to the ground convulsing (everyone sees that). Example mod \"Drug Effects\" (off by default): Blunt, Lean and Strange Pill, F8 gives you one of each.",
+			"Turn mods on and off in MODS without restarting the game (except mods that change the game's own scripts or files).",
+			"For modders: a developer console on the key under Esc (live log with your errors and their line, run any command) and hot reload: save your mod and it restarts in under a second without closing the game.",
+			"Steam Workshop: mods subscribed in HOOD's Workshop are found and loaded like the ones in the mods folder, with Mod Guard and everything else.",
+			"Dedicated servers without Steam: a small server package (server_console.exe) you can host on any PC or VPS, found automatically in your LAN, with a public server list.",
+			"Joining a server: a loading screen with real steps, characters appear much sooner, and the server's mods download and install by themselves (checked file by file) before you get in.",
+			"Identity (example mod for servers): pick your name, nationality and height and get an ID card you can show to other players."
+		],
+		"es": [
+			"Efectos de drogas para mods (hood.effects): imagen ondulada, colores que cambian, visión doble, visión de túnel y desenfoque que solo ve el jugador afectado, copias alucinadas de la gente a tu alrededor, y caerse al suelo convulsionando (eso lo ven todos). Mod de ejemplo \"Drug Effects\" (apagado por defecto): Blunt, Lean y Strange Pill, F8 te da uno de cada.",
+			"Activa y desactiva mods en MODS sin reiniciar el juego (menos los que cambian scripts o archivos del propio juego).",
+			"Para modders: consola de desarrollo en la tecla debajo de Esc (log en vivo con tus errores y su línea, ejecuta cualquier comando) y recarga en caliente: guardas tu mod y se reinicia en menos de un segundo sin cerrar el juego.",
+			"Steam Workshop: los mods a los que te suscribes en el Workshop de HOOD se encuentran y cargan igual que los de la carpeta mods, con Mod Guard y todo lo demás.",
+			"Servidores dedicados sin Steam: un paquete de servidor pequeño (server_console.exe) para alojar en cualquier PC o VPS, aparece solo en tu red local y hay lista pública de servidores.",
+			"Entrar a un servidor: pantalla de carga con los pasos reales, el personaje aparece mucho antes y los mods del servidor se descargan e instalan solos (comprobados archivo por archivo) antes de entrar.",
+			"Identity (mod de ejemplo para servidores): elige nombre, nacionalidad y altura y recibe una identificación que puedes enseñar a otros jugadores."
+		]
 	}
 }

@@ -27,6 +27,8 @@ signal finished(ok: bool, message: String)
 
 var loader
 var active := false                         # player: a download is running
+var restarting := false                     # player: the download needs a game restart (mods that patch game scripts)
+var live := false                           # player: the server changed its mods while I play: load them without restarting
 # server side
 var _manifests := {}                        # mod id -> {"id", "name", "version", "folder", "files": [[abs, rel, size, sha]]}
 var _queue := {}                            # peer -> [[abs, rel, size, sha, mod id, folder], ...]
@@ -52,7 +54,7 @@ func _init(core) -> void:
 func _ready() -> void:
 	for ch in ["dl_ask", "dl_get"]:
 		loader.net.on(CH, ch, Callable(self, "_on_" + ch))
-	for ch in ["dl_offer", "dl_file", "dl_chunk", "dl_done", "dl_fail"]:
+	for ch in ["dl_offer", "dl_file", "dl_chunk", "dl_done", "dl_fail", "mods_changed"]:
 		loader.net.on(CH, ch, Callable(self, "_on_" + ch))
 	Net.peer_left.connect(func(id: int) -> void:
 		_queue.erase(id)
@@ -63,7 +65,7 @@ func _ready() -> void:
 # ================================================================================================ player side
 
 ## The server's mods I lack or have in another version (by id), from the join handshake.
-func wanted() -> Array:
+func wanted(check_hash := false) -> Array:
 	var out := []
 	var mine := {}
 	for m in loader.get_loaded_mods():
@@ -75,7 +77,8 @@ func wanted() -> Array:
 			continue
 		if not mine.has(id):
 			out.append(id)
-		elif String(mine[id].get("version", "")) != String(row.get("version", "")):
+		elif String(mine[id].get("version", "")) != String(row.get("version", "")) or (check_hash and
+				String(mine[id].get("_guard", {}).get("hash", "")).substr(0, 16) != String(row.get("hash", ""))):
 			out.append(id)   # replaced; mine is kept aside (_set_aside)
 	return out
 
@@ -97,6 +100,50 @@ func _on_dl_offer(_from: int, rows: Variant) -> void:
 			total += int(r.get("total", 0))
 	if not _offer.is_empty():
 		offered.emit(_offer, total)
+		if live:
+			loader.hood.ui.toast(loader.tr_text("Downloading the server's new mods…"), 0)
+			start()
+
+
+## The server added, changed or removed mods while I play: the same here, without restarting when the mods allow it.
+func _on_mods_changed(from: int, info: Variant) -> void:
+	if from != NetUtil.SERVER_ID or not info is Dictionary or multiplayer.is_server() or active:
+		return
+	var before: Dictionary = loader.net.host_info.get("mods", {})
+	loader.net.host_info = loader.net._clean_info(info)
+	var now: Dictionary = loader.net.host_info.get("mods", {})
+	for id in before:
+		if now.has(id) or loader.console == null:
+			continue
+		for m in loader.get_loaded_mods():
+			if m["id"] == id and String(m.get("multiplayer", "required")) != "local":
+				loader.console.stop_mod(id)   # for this session only: my MODS choices are not changed
+				m["_state"] = "stopped by the server"
+				loader.hood.ui.toast(loader.tr_text("The server removed %s") % m.get("name", id), 0)
+	var ids := wanted(true)
+	if not ids.is_empty():
+		live = true
+		ask(ids)
+
+
+## After a live download: start / restart the mods in place. False = one of them needs a restart (old way).
+func _apply_live(ids: Array) -> bool:
+	if loader.console == null:
+		return false
+	loader.refresh_mods()   # new folders become mods
+	var names := PackedStringArray()
+	for id in ids:
+		var found: Array = loader.mods.filter(func(x): return x["id"] == id)
+		if found.is_empty() or loader._needs_restart(found[0], true, true) != "":
+			return false
+		names.append(String(found[0].get("name", id)))
+	for id in ids:
+		var st: String = loader.console.reload_mod(id)
+		if st != "loaded":
+			loader.log_error("downloads: %s did not start (%s)" % [id, st], id)
+	loader.log_info("downloads: %s loaded from the server without restarting" % ", ".join(names))
+	loader.hood.ui.toast(loader.tr_text("Server mods updated: %s") % ", ".join(names), 1, 5.0)
+	return true
 
 
 ## The player said yes: ask for every offered mod.
@@ -190,6 +237,12 @@ func _on_dl_done(_from: int, _d: Variant) -> void:
 			_fail("can't move %s into the mods folder" % folder)
 			return
 	active = false
+	live = false
+	# joining or already playing: mods that can start in place start now; a restart only for ones that patch game scripts
+	if _apply_live(_folders.keys()):
+		finished.emit(true, "")
+		return
+	restarting = true
 	var target: Dictionary = loader.servers.last_target if loader.servers != null else {}
 	if not target.is_empty():
 		var f := FileAccess.open(PENDING, FileAccess.WRITE)
@@ -213,6 +266,7 @@ func _fail(why: String) -> void:
 		_file.close()
 		_file = null
 	active = false
+	live = false
 	loader.log_error("downloads: stopped (%s)" % why)
 	finished.emit(false, why)
 

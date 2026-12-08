@@ -44,6 +44,7 @@ func add(quest: Dictionary, mod_id := "") -> bool:
 	if list.is_read_only():
 		hood.log_error("quests feature unavailable (quest patch failed)", mod_id)
 		return false
+	hood.claim("quest", String(quest["id"]), mod_id)
 	var q: Dictionary = _normalise(quest.duplicate(true))
 	for i in range(list.size() - 1, -1, -1):
 		if StringName(list[i].get("id", &"")) == q["id"]:

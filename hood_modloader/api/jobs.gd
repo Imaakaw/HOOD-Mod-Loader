@@ -30,6 +30,7 @@ func add_template(id: String, template_data: Dictionary, mod_id := "") -> bool:
 	if t.is_read_only():
 		hood.log_error("jobs feature unavailable (jobs patch failed)", mod_id)
 		return false
+	hood.claim("job", id, mod_id)
 	t[StringName(id)] = template_data
 	hood.log_info("job template " + id, mod_id)
 	return true

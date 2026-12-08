@@ -36,22 +36,6 @@ var _lan := PacketPeerUDP.new()
 var _stop_request_path := ""
 var _stopping := false
 var _stop_retry_at := 0
-var _admin_password := ""
-var _admin_peers: Dictionary = {}
-var _admin_challenges: Dictionary = {}
-var _admin_last_challenge: Dictionary = {}
-var _admin_failures: Dictionary = {}
-var _admin_layer: CanvasLayer
-var _admin_root: Control
-var _admin_status: Label
-var _admin_auth_box: VBoxContainer
-var _admin_tools_box: VBoxContainer
-var _admin_password_edit: LineEdit
-var _admin_players_box: VBoxContainer
-var _admin_announcement_edit: LineEdit
-var _admin_nonce := ""
-var _admin_client_authorized := false
-var _admin_old_mouse_mode := Input.MOUSE_MODE_CAPTURED
 
 
 func _init(core) -> void:
@@ -83,13 +67,9 @@ func _ready() -> void:
 		loader.hood.world_ready.connect(_on_world_up)
 	_server_files_dir = _requested_server_files_dir()
 	_stop_request_path = _server_files_dir.path_join("hood_server.stop")
-	if not Net.peer_left.is_connected(_on_admin_peer_left):
-		Net.peer_left.connect(_on_admin_peer_left)
 	if not Net.peer_ready.is_connected(_on_dedicated_peer_ready):
 		Net.peer_ready.connect(_on_dedicated_peer_ready)
 	Net.peer_left.connect(_on_server_peer_left)
-	if DisplayServer.get_name() != "headless":
-		_build_admin_ui()
 
 
 func launch_requested() -> bool:
@@ -136,7 +116,25 @@ func start_if_requested() -> bool:
 	loader.log_info("dedicated server '%s' started on UDP %d (%d slots), save slot %d" % [
 		_server_name, _port, _max_players, SaveGame.slot_index])
 	_open_router_port.call_deferred()
+	_quickedit_off()
 	return true
+
+
+## Windows: a click inside a console window starts "QuickEdit" selection, which FREEZES the program at its next line
+## of output: the whole server stops (no people, no doors, no saves) until Esc. Turned off once, only for this
+## server's console program (HKCU\Console\<path of server_console.exe>), from its next start on.
+func _quickedit_off() -> void:
+	if OS.get_name() != "Windows":
+		return
+	var console_exe := OS.get_executable_path().get_basename() + "_console.exe"
+	if not FileAccess.file_exists(console_exe):
+		return
+	var key := "HKCU\\Console\\" + console_exe.replace("\\", "/").replace("/", "_")
+	var out := []
+	if OS.execute("reg", ["query", key, "/v", "QuickEdit"], out) == 0 and str(out).contains("0x0"):
+		return   # already off
+	if OS.execute("reg", ["add", key, "/v", "QuickEdit", "/t", "REG_DWORD", "/d", "0", "/f"]) == 0:
+		_console("console: QuickEdit turned off for this window (a click in it froze the whole server). From the next start on.")
 
 
 ## Asks the router (UPnP) to forward the game's UDP port to this PC, so players on the internet reach the server, and
@@ -182,22 +180,6 @@ func _load_settings() -> bool:
 		if save_error != OK:
 			loader.log_error("could not persist generated server id (error %d)" % save_error)
 			return false
-	var configured_admin_password := String(_config.get_value("admin", "password", "")).strip_edges()
-	if configured_admin_password.is_empty():
-		configured_admin_password = Crypto.new().generate_random_bytes(32).hex_encode()
-		_config.set_value("admin", "password", configured_admin_password)
-		var admin_save_error := _config.save(_config_path)
-		if admin_save_error != OK:
-			_admin_password = ""
-			loader.log_error("could not save the generated admin password; in-game admin is disabled")
-		else:
-			_admin_password = configured_admin_password
-			loader.log_info("generated a dedicated admin password; read [admin].password in hood_server.cfg")
-	elif configured_admin_password.length() < 6:
-		_admin_password = ""
-		loader.log_error("admin.password must contain at least 6 characters; in-game admin is disabled")
-	else:
-		_admin_password = configured_admin_password
 	return true
 
 
@@ -478,392 +460,3 @@ func _stop_dedicated(source: String) -> bool:
 	get_tree().create_timer(0.5).timeout.connect(func() -> void:
 		get_tree().quit(0))
 	return true
-
-
-func _on_admin_peer_left(peer_id: int) -> void:
-	_admin_peers.erase(peer_id)
-	_admin_challenges.erase(peer_id)
-	_admin_last_challenge.erase(peer_id)
-	_admin_failures.erase(peer_id)
-
-
-func _admin_digest(secret: String, nonce: String) -> String:
-	var ctx := HashingContext.new()
-	if ctx.start(HashingContext.HASH_SHA256) != OK:
-		return ""
-	ctx.update((nonce + ":" + secret).to_utf8_buffer())
-	return ctx.finish().hex_encode()
-
-
-func _constant_time_equal(left: String, right: String) -> bool:
-	var a := left.to_utf8_buffer()
-	var b := right.to_utf8_buffer()
-	if a.size() != b.size():
-		return false
-	var diff := 0
-	for i in a.size():
-		diff = diff | (int(a[i]) ^ int(b[i]))
-	return diff == 0
-
-
-func _admin_rows() -> Array:
-	var rows: Array = []
-	var ids: Array[int] = []
-	for key in Net.peers.keys():
-		ids.append(int(key))
-	ids.sort()
-	for id in ids:
-		if id <= NetUtil.SERVER_ID:
-			continue
-		var info: Dictionary = Net.peers.get(id, {})
-		if not bool(info.get("ready", false)):
-			continue
-		rows.append({"peer_id": id, "name": String(info.get("name", "Player %d" % id))})
-	return rows
-
-
-func _admin_reply(peer_id: int, allowed: bool, message: String) -> void:
-	if peer_id <= NetUtil.SERVER_ID or not multiplayer.get_peers().has(peer_id):
-		return
-	_rpc_admin_update.rpc_id(peer_id, allowed, message, _admin_rows() if allowed else [])
-
-
-func _admin_sender() -> int:
-	if not _active or not Net.is_server():
-		return 0
-	var peer_id := multiplayer.get_remote_sender_id()
-	return peer_id if peer_id > NetUtil.SERVER_ID else 0
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_admin_request_challenge() -> void:
-	if not _active or not Net.is_server():
-		return
-	var peer_id := _admin_sender()
-	if peer_id == 0:
-		return
-	var now := Time.get_ticks_msec()
-	var previous := int(_admin_last_challenge.get(peer_id, 0))
-	if previous > 0 and now - previous < 1000:
-		return
-	_admin_last_challenge[peer_id] = now
-	if _admin_password.is_empty():
-		_admin_reply(peer_id, false, "Server admin password is not configured.")
-		return
-	var nonce := Crypto.new().generate_random_bytes(32).hex_encode()
-	_admin_challenges[peer_id] = {"nonce": nonce, "created": now}
-	_rpc_admin_challenge_received.rpc_id(peer_id, nonce)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _rpc_admin_challenge_received(nonce: String) -> void:
-	if _admin_status == null:
-		return
-	_admin_nonce = nonce
-	_admin_status.text = loader.tr_text("Enter the admin password to continue.")
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_admin_auth_response(proof: String) -> void:
-	if not _active or not Net.is_server():
-		return
-	var peer_id := _admin_sender()
-	if peer_id == 0:
-		return
-	var challenge: Dictionary = _admin_challenges.get(peer_id, {})
-	_admin_challenges.erase(peer_id)
-	if challenge.is_empty() or Time.get_ticks_msec() - int(challenge.get("created", 0)) > 30000:
-		_admin_reply(peer_id, false, "Request expired. Try again.")
-		return
-	var expected := _admin_digest(_admin_password, String(challenge.get("nonce", "")))
-	if proof.length() != 64 or not _constant_time_equal(expected, proof):
-		var failures := int(_admin_failures.get(peer_id, 0)) + 1
-		_admin_failures[peer_id] = failures
-		_admin_reply(peer_id, false, "Incorrect password.")
-		if failures >= 5:
-			Net.kick(peer_id)
-		return
-	_admin_failures.erase(peer_id)
-	_admin_peers[peer_id] = true
-	_admin_reply(peer_id, true, "Admin access granted.")
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_admin_refresh() -> void:
-	var peer_id := _admin_sender()
-	if peer_id > 0 and _admin_peers.has(peer_id):
-		_admin_reply(peer_id, true, "Player list refreshed.")
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_admin_kick(target_peer: int) -> void:
-	var peer_id := _admin_sender()
-	if peer_id == 0 or not _admin_peers.has(peer_id):
-		return
-	if target_peer <= NetUtil.SERVER_ID or not Net.peers.has(target_peer):
-		_admin_reply(peer_id, true, "That player is no longer connected.")
-		return
-	Net.kick(target_peer)
-	_admin_reply(peer_id, true, "Player will be kicked.")
-	
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_admin_announce(message: String) -> void:
-	var peer_id := _admin_sender()
-	if peer_id == 0 or not _admin_peers.has(peer_id):
-		return
-	var clean := message.strip_edges().replace("\r", " ").replace("\n", " ").substr(0, 180)
-	if clean.is_empty():
-		_admin_reply(peer_id, true, "Write an announcement first.")
-		return
-	_rpc_admin_announce_broadcast.rpc(clean)
-	_admin_reply(peer_id, true, "Announcement sent.")
-
-
-@rpc("authority", "call_local", "reliable")
-func _rpc_admin_announce_broadcast(message: String) -> void:
-	if DisplayServer.get_name() != "headless":
-		UIManager.toast(loader.tr_text("Admin: %s") % message)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_admin_save() -> void:
-	var peer_id := _admin_sender()
-	if peer_id == 0 or not _admin_peers.has(peer_id):
-		return
-	var ok := SaveGame.save_now()
-	if ok:
-		SaveGame._autosave_acc = 0.0
-	_admin_reply(peer_id, true, "World saved." if ok else "Could not save the world.")
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_admin_logout() -> void:
-	var peer_id := _admin_sender()
-	if peer_id == 0:
-		return
-	_admin_peers.erase(peer_id)
-	_admin_reply(peer_id, false, "Admin session closed.")
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_admin_shutdown() -> void:
-	var peer_id := _admin_sender()
-	if peer_id == 0 or not _admin_peers.has(peer_id):
-		return
-	if _stop_dedicated("in-game admin"):
-		_admin_reply(peer_id, true, "World saved; server is shutting down.")
-
-
-@rpc("authority", "call_remote", "reliable")
-func _rpc_admin_update(allowed: bool, message: String, players: Array) -> void:
-	if _admin_status == null:
-		return
-	_admin_client_authorized = allowed
-	_admin_auth_box.visible = not allowed
-	_admin_tools_box.visible = allowed
-	_admin_status.text = loader.tr_text(message)
-	if not allowed:
-		_admin_password_edit.clear()
-		_admin_nonce = ""
-	_admin_render_players(players)
-
-
-func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F8):
-		return
-	if _admin_root == null or not Net.is_online():
-		return
-	_admin_root.visible = not _admin_root.visible
-	if _admin_root.visible:
-		_admin_old_mouse_mode = Input.mouse_mode
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		if _admin_client_authorized:
-			_rpc_admin_refresh.rpc_id(NetUtil.SERVER_ID)
-		else:
-			_admin_nonce = ""
-			_admin_status.text = loader.tr_text("Requesting access from server…")
-			_rpc_admin_request_challenge.rpc_id(NetUtil.SERVER_ID)
-	else:
-		Input.mouse_mode = _admin_old_mouse_mode
-	get_viewport().set_input_as_handled()
-
-
-func _admin_login_pressed() -> void:
-	if _admin_nonce.is_empty():
-		_admin_status.text = loader.tr_text("Still waiting for the request. Close and reopen the panel.")
-		return
-	var proof := _admin_digest(_admin_password_edit.text, _admin_nonce)
-	_admin_nonce = ""
-	_admin_password_edit.clear()
-	_admin_status.text = loader.tr_text("Validating password…")
-	_rpc_admin_auth_response.rpc_id(NetUtil.SERVER_ID, proof)
-
-
-func _admin_render_players(players: Array) -> void:
-	if _admin_players_box == null:
-		return
-	for child in _admin_players_box.get_children():
-		child.queue_free()
-	if players.is_empty():
-		var empty := Label.new()
-		empty.text = loader.tr_text("No players connected.")
-		_admin_players_box.add_child(empty)
-		return
-	for row in players:
-		if not row is Dictionary:
-			continue
-		var peer_id := int(row.get("peer_id", 0))
-		var hbox := HBoxContainer.new()
-		var label := Label.new()
-		var player_name := String(row.get("name", "")).strip_edges()
-		if player_name.is_empty():
-			player_name = loader.tr_text("Player %d") % peer_id
-		label.text = loader.tr_text("%s  ·  #%d") % [player_name, peer_id]
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hbox.add_child(label)
-		var kick := Button.new()
-		kick.text = loader.tr_text("Kick")
-		kick.pressed.connect(_admin_kick_requested.bind(peer_id))
-		hbox.add_child(kick)
-		_admin_players_box.add_child(hbox)
-
-
-func _admin_kick_requested(peer_id: int) -> void:
-	# The server rechecks the caller before applying this request.
-	_rpc_admin_kick.rpc_id(NetUtil.SERVER_ID, peer_id)
-
-
-func _admin_announce_pressed() -> void:
-	if _admin_announcement_edit == null:
-		return
-	_rpc_admin_announce.rpc_id(NetUtil.SERVER_ID, _admin_announcement_edit.text)
-	_admin_announcement_edit.clear()
-
-
-func _admin_save_pressed() -> void:
-	_rpc_admin_save.rpc_id(NetUtil.SERVER_ID)
-
-
-func _admin_shutdown_pressed() -> void:
-	if not _admin_client_authorized:
-		return
-	var dialog := ConfirmationDialog.new()
-	dialog.dialog_text = loader.tr_text("The world will be saved and the server will shut down.")
-	_admin_root.add_child(dialog)
-	dialog.confirmed.connect(func() -> void:
-		_rpc_admin_shutdown.rpc_id(NetUtil.SERVER_ID)
-		dialog.queue_free())
-	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered()
-
-
-func _admin_logout_pressed() -> void:
-	_rpc_admin_logout.rpc_id(NetUtil.SERVER_ID)
-	_admin_client_authorized = false
-
-
-func _build_admin_ui() -> void:
-	_admin_layer = CanvasLayer.new()
-	_admin_layer.name = "HoodServerAdminLayer"
-	_admin_layer.layer = 140
-	add_child(_admin_layer)
-	_admin_root = Control.new()
-	_admin_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_admin_root.mouse_filter = Control.MOUSE_FILTER_STOP
-	_admin_root.visible = false
-	_admin_layer.add_child(_admin_root)
-	var shade := ColorRect.new()
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color(0.025, 0.035, 0.03, 0.82)
-	shade.mouse_filter = Control.MOUSE_FILTER_STOP
-	_admin_root.add_child(shade)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_admin_root.add_child(center)
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(620, 520)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.075, 0.095, 0.082, 1.0)
-	style.border_color = Color(0.58, 0.78, 0.48, 0.85)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 22
-	style.content_margin_right = 22
-	style.content_margin_top = 18
-	style.content_margin_bottom = 18
-	card.add_theme_stylebox_override("panel", style)
-	center.add_child(card)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 10)
-	card.add_child(body)
-	var title := Label.new()
-	title.text = loader.tr_text("HOOD  ·  ADMIN PANEL")
-	title.add_theme_font_size_override("font_size", 22)
-	body.add_child(title)
-	var subtitle := Label.new()
-	subtitle.text = loader.tr_text("Press F8 to open/close · The server verifies permissions")
-	subtitle.add_theme_color_override("font_color", Color(0.67, 0.75, 0.69))
-	body.add_child(subtitle)
-	_admin_status = Label.new()
-	_admin_status.text = loader.tr_text("Enter the server admin password.")
-	_admin_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(_admin_status)
-	_admin_auth_box = VBoxContainer.new()
-	_admin_auth_box.add_theme_constant_override("separation", 8)
-	body.add_child(_admin_auth_box)
-	_admin_password_edit = LineEdit.new()
-	_admin_password_edit.placeholder_text = loader.tr_text("Server admin password")
-	_admin_password_edit.secret = true
-	_admin_password_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_admin_auth_box.add_child(_admin_password_edit)
-	var login := Button.new()
-	login.text = loader.tr_text("Verify access")
-	login.pressed.connect(_admin_login_pressed)
-	_admin_auth_box.add_child(login)
-	_admin_tools_box = VBoxContainer.new()
-	_admin_tools_box.add_theme_constant_override("separation", 8)
-	_admin_tools_box.visible = false
-	body.add_child(_admin_tools_box)
-	var player_title := Label.new()
-	player_title.text = loader.tr_text("PLAYERS")
-	player_title.add_theme_font_size_override("font_size", 16)
-	_admin_tools_box.add_child(player_title)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 170)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_admin_tools_box.add_child(scroll)
-	_admin_players_box = VBoxContainer.new()
-	_admin_players_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_admin_players_box)
-	var actions := HBoxContainer.new()
-	_admin_tools_box.add_child(actions)
-	var refresh := Button.new()
-	refresh.text = loader.tr_text("Refresh")
-	refresh.pressed.connect(func() -> void: _rpc_admin_refresh.rpc_id(NetUtil.SERVER_ID))
-	actions.add_child(refresh)
-	var save := Button.new()
-	save.text = loader.tr_text("Save world")
-	save.pressed.connect(_admin_save_pressed)
-	actions.add_child(save)
-	var logout := Button.new()
-	logout.text = loader.tr_text("Log out")
-	logout.pressed.connect(_admin_logout_pressed)
-	actions.add_child(logout)
-	_admin_announcement_edit = LineEdit.new()
-	_admin_announcement_edit.placeholder_text = loader.tr_text("Announcement for everyone (max 180 characters)")
-	_admin_tools_box.add_child(_admin_announcement_edit)
-	var send_announcement := Button.new()
-	send_announcement.text = loader.tr_text("Send announcement")
-	send_announcement.pressed.connect(_admin_announce_pressed)
-	_admin_tools_box.add_child(send_announcement)
-	var shutdown := Button.new()
-	shutdown.text = loader.tr_text("Save and shut down server")
-	shutdown.pressed.connect(_admin_shutdown_pressed)
-	_admin_tools_box.add_child(shutdown)
-	var footer := Label.new()
-	footer.text = loader.tr_text("Server admin key: hood_server.cfg  ·  [admin] password")
-	footer.add_theme_font_size_override("font_size", 12)
-	footer.add_theme_color_override("font_color", Color(0.67, 0.75, 0.69))
-	body.add_child(footer)

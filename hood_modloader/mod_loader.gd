@@ -15,12 +15,12 @@ extends Node
 ## Dev flags:   files in mods/ named HOOD_DUMP_SOURCES (write readable game scripts to
 ##              %APPDATA%/Godot/app_userdata/HOOD/hood_cache/decompiled) and HOOD_SELFTEST.
 
-const VERSION := "0.9.9"   # numeric: update notices, caches and the multiplayer mod check compare it
+const VERSION := "0.9.10"   # numeric: update notices, caches and the multiplayer mod check compare it
 ## Public name until v1.0 (ROADMAP.md): "v0.9-<CODENAME>". Only shown to players; VERSION keeps counting inside.
-const CODENAME := "Wave"
+const CODENAME := "Arcane-Workshop"
 
 
-## What players see: "v0.9-Wave" (or "v0.9.9" without a codename).
+## What players see: "v0.9-Arcane-Workshop" (or "v0.9.10" without a codename).
 static func display_version() -> String:
 	if CODENAME == "":
 		return "v" + VERSION
@@ -57,7 +57,16 @@ var instances := {}
 var features := {}
 var patched_scripts: PackedStringArray = []
 var patch_failures: Array = []
-var safe_mode := false
+var patch_applied: Array = []   # [{script, mod, desc}] of this start
+## mod id -> [text]: clashes with other mods (same code patched, same id registered...). Shown in the MODS window.
+var conflicts := {}
+var loader_safe_mode := false
+## HOOD 0.14.36+ has its own mod loader (official mod format + Steam Workshop) at this same autoload name. It runs INSIDE
+## this node: the game asks this node (list, fingerprint, Workshop...) and gets the native loader's answers. Mods with
+## "mod_api" in mod.json are the game's; the rest (ours, classic, .zip, Godot Mod Loader...) are this loader's.
+const NATIVE := "res://scripts/autoload/mod_loader.gd"
+var native: Node = null
+signal mods_changed
 var mods_off := false
 ## The API object handed to mods (created in late_init). Untyped on purpose (dynamic members).
 var hood = null
@@ -90,6 +99,10 @@ var servers = null
 var downloads = null
 ## Explicit headless dedicated-server startup and heartbeat client (server_mode.gd).
 var server_mode = null
+## Developer console (key under Esc) + hot reload of mods (dev_console.gd). Also on the dedicated server (restart <mod>).
+var console = null
+## Dedicated server groups, commands and the F9 admin panel (server_admin.gd).
+var admin = null
 var _world_ready_at := 0
 ## Core patch "idle_throttle": empty storage and sleeping props run their physics check 1 frame in 4.
 var idle_throttle := true
@@ -108,6 +121,26 @@ var _overlay_full := false
 
 
 func _init() -> void:
+	_init_ours()
+	_start_native()
+
+
+func _start_native() -> void:
+	if not ResourceLoader.exists(NATIVE):
+		return   # HOOD before 0.14.36
+	var script := load(NATIVE) as GDScript
+	if script == null or not script.can_instantiate():
+		log_error("the game's own mod loader did not compile; its MODS window and the Workshop are off")
+		return
+	Engine.set_meta(&"hood_loader", self)   # its first scan runs before the HoodModLoader global exists: it finds us here
+	native = script.new()   # its _init scans and mounts the official mods, like when it is the autoload
+	native.name = "GameModLoader"
+	add_child(native)
+	native.connect(&"mods_changed", func() -> void: mods_changed.emit())
+	log_info("the game's own mod loader runs inside this one (official mods and Steam Workshop)")
+
+
+func _init_ours() -> void:
 	game_dir = OS.get_executable_path().get_base_dir()
 	DirAccess.make_dir_recursive_absolute(CACHE)
 	_open_log()
@@ -118,14 +151,16 @@ func _init() -> void:
 		log_info("mods disabled (--no-mods or mods/DISABLE_MODS present)")
 		return
 	if FileAccess.file_exists(BOOT_MARKER):
-		safe_mode = true
+		loader_safe_mode = true
 		DirAccess.remove_absolute(BOOT_MARKER)
 		log_error("the previous start stopped while loading. SAFE MODE for this start: no script patches, no mod code. "
 			+ "Check this log, fix or remove the mod, and restart.")
 	else:
 		_write_text(BOOT_MARKER, "booting")
 	_discover()
-	if safe_mode:
+	if loader_safe_mode:
+		if not ClassDB.class_exists(&"Steam"):
+			_patch_scripts("no_steam")   # a server / PC without Steam: the game's scripts don't compile without it
 		return
 	var t0 := Time.get_ticks_msec()
 	_mount_mod_packs()
@@ -136,6 +171,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if native != null:   # it first scanned while this node was still being built: now it can see which mods are ours
+		native.call_deferred(&"refresh", false)
 
 
 ## Called by the HoodModLoaderLate autoload once every game autoload is ready.
@@ -147,7 +184,7 @@ func late_init() -> void:
 	_plain_window_title.call_deferred()
 	if not mods_off:
 		_verify_patches()
-		if not safe_mode:
+		if not loader_safe_mode:
 			_lock_quality()
 			load_translations(game_dir.path_join("hood_modloader"), "loader")
 			# translations are plain text: load them for every mod that isn't blocked, so the MODS window
@@ -197,6 +234,8 @@ func late_init() -> void:
 			server_mode = load("res://hood_modloader/server_mode.gd").new(self)
 			server_mode.name = "HoodDedicatedServer"
 			add_child(server_mode)
+			admin = load("res://hood_modloader/server_admin.gd").new(self, server_mode)   # same node path on server and players
+			add_child(admin)
 			if net != null:
 				downloads = load("res://hood_modloader/mod_download.gd").new(self)
 				downloads.name = "HoodModDownload"
@@ -218,6 +257,11 @@ func late_init() -> void:
 			for m in _sorted(mods):
 				_init_mod(m)
 		_dev_tools()
+		if hood != null:
+			console = load("res://hood_modloader/dev_console.gd").new(self)
+			add_child(console)
+			if server_mode.launch_requested():   # the local web panel shows this log
+				console.log_to(server_mode._server_files_dir.path_join("hood_server.log"))
 		for a in foreign_autoloads():
 			log_error("Mod Guard: override.cfg also runs a script that is NOT checked by the loader: " + a)
 		log_info("%d mod(s) loaded of %d found | fingerprint %s | features %s" % [
@@ -259,6 +303,16 @@ func get_loaded_mods() -> Array:
 
 func is_mod_loaded(mod_id: String) -> bool:
 	return _state_of(mod_id) == "loaded"
+
+
+## Two mods doing the same thing: noted for the MODS window and the log (nothing is stopped by this).
+func add_conflict(mod_id: String, text: String) -> void:
+	if mod_id == "" or mod_id == "core":
+		return
+	var rows: Array = conflicts.get_or_add(mod_id, [])
+	if not text in rows:
+		rows.append(text)
+		log_error("CONFLICT: " + text, mod_id)
 
 
 func has_feature(feature: String) -> bool:
@@ -308,6 +362,13 @@ func get_fingerprint() -> String:
 
 
 # ======================================================================== hooks called by patched game code
+
+## Core patch "item_used" (player.gd _server_consume_item, on the server, after the game accepted it): mods hear it
+## through hood.effects.on_use(item_id, callback).
+func item_used(player: Node, item_id: StringName) -> void:
+	if hood != null and hood.effects != null:
+		hood.effects.item_used(player, item_id)
+
 
 func phone_app_pressed(phone: Object, id: StringName) -> bool:
 	return hood != null and hood.phone._app_pressed(phone, id)
@@ -814,11 +875,17 @@ func _discover() -> void:
 		dirs.sort()
 		for d: String in dirs:
 			var mod_dir: String = root.path_join(d)
+			if _discover_packed(mod_dir, found):
+				continue
 			if _discover_dir(mod_dir, d, mod_dir, found) == 0:
 				log_info("folder mods/%s: nothing the loader can use inside, ignored" % d)
+	_discover_workshop(found)
 	Universal.clean_unpacked(unpacked_in_use)
 	var seen := {}
 	for m in found:
+		if int(m.get("mod_api", 0)) >= 1 and ResourceLoader.exists(NATIVE):
+			log_info("%s: official HOOD mod (mod_api): the game's MODS window runs it" % m["id"])
+			continue
 		if seen.has(m["id"]):
 			log_error("duplicate mod id '%s' at %s, ignored" % [m["id"], m["_source"]])
 			continue
@@ -838,6 +905,47 @@ func _discover() -> void:
 
 
 ## A HOOD Mod Loader .pck/.zip pack: checked by Mod Guard BEFORE mounting (mounting makes its scripts loadable).
+## Steam Workshop items the player is subscribed to: <library>\steamapps\workshop\content\5165390\<item id>\ (the
+## same Steam library as the game). Whatever form a mod has there, it goes through the same detection, Mod Guard and
+## server download as any other; each is tagged "_workshop" (its item id). A copy in HOOD\mods wins (same id).
+func _discover_workshop(found: Array[Dictionary]) -> void:
+	var root := game_dir.path_join("../../workshop/content/5165390").simplify_path()
+	if not DirAccess.dir_exists_absolute(root):
+		return
+	var items := Array(DirAccess.get_directories_at(root))
+	items.sort()
+	var n := 0
+	for item: String in items:
+		var before := found.size()
+		if not _discover_packed(root.path_join(item), found):
+			_discover_dir(root.path_join(item), item, root.path_join(item), found)
+		for i in range(before, found.size()):
+			found[i]["_workshop"] = item
+			n += 1
+	if n > 0:
+		log_info("workshop: %d mod(s) from %d subscribed item(s)" % [n, items.size()])
+
+
+## The game's Workshop layout: a folder with a mod.json and the whole mod inside one .zip/.pck (mods/<id>/...).
+## The pack is used as it is (mounted, like a loose HOOD Mod Loader pack); the outer mod.json is only its label.
+func _discover_packed(dir: String, found: Array[Dictionary]) -> bool:
+	if not FileAccess.file_exists(dir.path_join(MANIFEST)):
+		return false
+	var outer := _read_manifest(dir.path_join(MANIFEST))
+	var entry := String(outer.get("entry", ""))
+	if outer.is_empty() or (entry != "" and FileAccess.file_exists(dir.path_join(entry))):
+		return false   # a normal folder mod
+	for f in DirAccess.get_files_at(dir):
+		var ext := f.get_extension().to_lower()
+		if ext != "zip" and ext != "pck":
+			continue
+		var pack_name := Universal.zip_pack_name(dir.path_join(f)) if ext == "zip" else String(outer["id"])
+		if pack_name != "":
+			_discover_pack(dir.path_join(f), f, pack_name, found)
+			return true
+	return false
+
+
 func _discover_pack(pack_path: String, f: String, pack_name: String, found: Array[Dictionary]) -> void:
 	var is_zip := f.get_extension().to_lower() == "zip"
 	var pre: Dictionary = ModGuard.zip_manifest(pack_path) if is_zip else {}
@@ -972,11 +1080,219 @@ func _start_gml(m: Dictionary) -> void:
 
 
 ## Turns a mod on/off for the next start (saved per player, overrides "enabled" in mod.json).
-func set_mod_enabled(mod_id: String, on: bool) -> void:
+## Saves the choice and, when the mod allows it, applies it right now (no restart). Returns "" when applied now,
+## otherwise why it waits for the next start (or why it failed to start).
+## force: the dedicated server's own command (start/stop <mod>): applied even with players online.
+func set_mod_enabled(mod_id: String, on: bool, force := false) -> String:
 	var states: Dictionary = _read_json(MOD_STATES, {})
 	states[mod_id] = on
 	_write_text(MOD_STATES, JSON.stringify(states, "\t"))
-	log_info("%s for the next start" % ("enabled" if on else "disabled"), mod_id)
+	var m := {}
+	for x in mods:
+		if x["id"] == mod_id:
+			m = x
+	var why := _needs_restart(m, on, force)
+	if why != "":
+		log_info("%s for the next start (%s)" % ["enabled" if on else "disabled", why], mod_id)
+		return why
+	m["enabled"] = on
+	if on:
+		var st: String = console.reload_mod(mod_id)
+		log_info("enabled now: " + st, mod_id)
+		return "" if st == "loaded" else st
+	console.stop_mod(mod_id)
+	m["_state"] = "disabled"
+	log_info("disabled now", mod_id)
+	return ""
+
+
+## Why a mod can't be switched while the game runs ("" = it can). Patches, packs, replacement files, classic and
+## Godot Mod Loader mods act before the game's scripts compile; in an online game every PC must keep the same mods.
+func _needs_restart(m: Dictionary, on: bool, force := false) -> String:
+	if m.is_empty() or console == null:
+		return "restart"
+	if m.has("_classic") or m.has("_gml"):
+		return "classic mod"
+	if String(m.get("entry", "main.gd")) == "" or m.has("_replace"):
+		return "replaces game files"
+	if not _mod_patches(m).is_empty():
+		return "patches game scripts"
+	var d := DirAccess.open(String(m.get("_dir", "")))
+	if d == null:
+		return "restart"
+	for f in d.get_files():
+		if f.get_extension().to_lower() == "pck":
+			return "has a .pck pack"
+	# solo play is a session without peers too: only other players connected force a restart
+	if not force and not get_tree().get_multiplayer().get_peers().is_empty() and String(m.get("multiplayer", "")) != "local":
+		return "online game"
+	if not on:
+		for other in mods:
+			if other.get("_state") == "loaded" and m["id"] in other.get("dependencies", []):
+				return "%s needs it" % other.get("name", other["id"])
+	return ""
+
+
+## Looks in the mods folders again and adds the mods that weren't there at start (not started: start <mod>).
+func refresh_mods() -> PackedStringArray:
+	var old := mods.duplicate()
+	var known := {}
+	for m in old:
+		known[m["id"]] = true
+	mods.clear()
+	_discover()
+	var fresh := mods.duplicate()
+	mods = old
+	var added := PackedStringArray()
+	for m in fresh:
+		if not known.has(m["id"]):
+			m["_state"] = "disabled" if not bool(m.get("enabled", true)) else "not started"
+			mods.append(m)
+			added.append(m["id"])
+			if String(m.get("_dir", "")) != "":
+				load_translations(String(m["_dir"]), String(m["id"]))
+	return added
+
+
+# ------------------------------------------------------------------ the game's own loader, through this node
+
+func is_hood_loader() -> bool:
+	return native != null
+
+
+## Native rows this loader runs instead (no "mod_api"): the game's MODS window must not start them too.
+func owns_mod(row: Dictionary) -> bool:
+	if int(row.get("mod_api", 0)) >= 1:
+		return false
+	var id := String(row.get("id", ""))
+	return mods.any(func(m: Dictionary) -> bool: return m["id"] == id)
+
+
+func _get(property: StringName) -> Variant:
+	if native != null and property in [&"safe_mode", &"crashed_mods", &"scan_cut", &"workshop", &"extra_sources"]:
+		return native.get(property)
+	return null
+
+
+## The game's MODS window lists official mods only: this loader's mods are in its own window (button at the top, F10).
+func list():
+	if native == null:
+		return []
+	return (native.call(&"list") as Array).filter(func(row: Dictionary) -> bool: return not owns_mod(row))
+
+
+func mod(id: String):
+	return native.call(&"mod", id) if native != null else {}
+
+
+func mod_info(row: Dictionary):
+	return native.call(&"mod_info", row) if native != null else {}
+
+
+func fingerprint():
+	return native.call(&"fingerprint") if native != null else ""
+
+
+func workshop_ids():
+	return native.call(&"workshop_ids") if native != null else ""
+
+
+func enabled_gameplay_mods():
+	return native.call(&"enabled_gameplay_mods") if native != null else []
+
+
+func needs_restart():
+	return native.call(&"needs_restart") if native != null else false
+
+
+func needs_consent(id: String):
+	return native.call(&"needs_consent", id) if native != null else false
+
+
+func grant_consent(id: String) -> void:
+	if native != null:
+		native.call(&"grant_consent", id)
+
+
+## The game's MODS window: saved like the game does, then applied right away (no "Restart to apply").
+func set_enabled(id: String, on: bool):
+	if native == null or not bool(native.call(&"set_enabled", id, on)):
+		return false
+	_native_live(id, on)
+	return true
+
+
+## An official mod on / off while the game runs: mounted and started, or stopped. Its files stay mounted until the next
+## start (harmless); a new version of an already mounted mod still needs a restart (the game's own bar says so).
+func _native_live(id: String, on: bool) -> void:
+	var row: Dictionary = native.call(&"_row", id)
+	if row.is_empty():
+		return
+	var boot: PackedStringArray = native.get(&"_boot_enabled")
+	if on:
+		if not bool(row["mounted"]) and not bool(native.call(&"_mount", row)):
+			log_error("official mod %s: could not mount it now (%s)" % [id, row.get("error", "")])
+			return
+		if not bool(row["loaded"]):
+			native.call(&"_init_entry", row)
+		for f in row.get("files", PackedStringArray()):   # items / recipes it adds: the item list reads them again
+			if String(f).begins_with("resources/items/") or String(f).begins_with("resources/recipes/"):
+				if ItemDB.has_method(&"reload"):
+					ItemDB.reload()
+				break
+		if not boot.has(id):
+			boot.append(id)
+	else:
+		var node = row.get("node")
+		if node is Node and is_instance_valid(node):
+			if node.has_method(&"_mod_unload"):
+				node.call(&"_mod_unload")
+			node.queue_free()
+		row["node"] = null
+		row["loaded"] = false
+		var at := boot.find(id)
+		if at >= 0:
+			boot.remove_at(at)
+	native.set(&"_boot_enabled", boot)
+	log_info("official mod %s %s now, no restart" % [id, "started" if on else "stopped"])
+
+
+func move(id: String, delta: int):
+	return native.call(&"move", id, delta) if native != null else false
+
+
+func open_settings(id: String, box: VBoxContainer):
+	return native.call(&"open_settings", id, box) if native != null else false
+
+
+func unsubscribe(id: String):
+	return native.call(&"unsubscribe", id) if native != null else false
+
+
+func log_lines():
+	return native.call(&"log_lines") if native != null else PackedStringArray()
+
+
+func refresh(announce: bool = true) -> void:
+	if native != null:
+		native.call(&"refresh", announce)
+
+
+func blocked_reason(id: String, workshop_id: int):
+	return native.call(&"blocked_reason", id, workshop_id) if native != null else ""
+
+
+func block(id: Variant, workshop_id: Variant, reason: Variant) -> void:
+	if native != null:
+		native.call(&"block", id, workshop_id, reason)
+
+
+func game_mods_dir():
+	return native.call(&"game_mods_dir") if native != null else game_dir.path_join("mods")
+
+
+func folder_to_open():
+	return native.call(&"folder_to_open") if native != null else game_dir.path_join("mods")
 
 
 func is_mod_enabled(mod_id: String) -> bool:
@@ -989,21 +1305,30 @@ func is_mod_enabled(mod_id: String) -> bool:
 	return false
 
 
-func _patch_scripts() -> void:
+## only_feature: SAFE MODE applies just that core feature (no_steam: without it the game can't even compile).
+func _patch_scripts(only_feature := "") -> void:
 	var all: Array = []
 	for p: Dictionary in CorePatches.list():
+		if only_feature != "" and String(p.get("feature", "")) != only_feature:
+			continue
 		var row := p.duplicate()
 		row["mod"] = "core"
 		all.append(row)
 	for m in _sorted(mods):
-		if not bool(m.get("enabled", true)):
+		if not bool(m.get("enabled", true)) or only_feature != "":
 			continue
 		for p in _mod_patches(m):
 			all.append(p)
 
 	var disabled: Dictionary = _read_json(DISABLED_PATCHES, {})
 	if not disabled.is_empty():
-		all = all.filter(func(p: Dictionary) -> bool: return not disabled.has(p["script"]))
+		all = all.filter(func(p: Dictionary) -> bool:
+			var d = disabled.get(p["script"])
+			if d == null:
+				return true
+			if d is Dictionary:   # only the mods that broke it together; the loader's own patches stay
+				return not String(p.get("mod", "")) in (d.get("mods", []) as Array)
+			return false)
 		log_error("patches skipped for scripts that failed to compile last time: %s (delete %s to retry)" % [
 			", ".join(PackedStringArray(disabled.keys())), ProjectSettings.globalize_path(DISABLED_PATCHES)])
 
@@ -1019,6 +1344,15 @@ func _patch_scripts() -> void:
 		return
 	patched_scripts = patcher.scripts
 	patch_failures = patcher.failed
+	patch_applied = patcher.applied
+	for f: Dictionary in patcher.failed:
+		var others: Array = f.get("conflict", [])
+		if others.is_empty():
+			continue
+		var script := String(f["script"]).get_file()
+		add_conflict(String(f["mod"]), "Changes the same game code as %s (%s): its changes there are off" % [", ".join(PackedStringArray(others)), script])
+		for o in others:
+			add_conflict(String(o), "%s also changes the same game code (%s): %s's changes there are off, this mod's stay" % [f["mod"], script, f["mod"]])
 
 	for p: Dictionary in CorePatches.list():
 		features[p["feature"]] = true
@@ -1069,7 +1403,19 @@ func _verify_patches() -> void:
 			log_info("verified %d patched script(s)" % patched_scripts.size())
 		return
 	var disabled: Dictionary = _read_json(DISABLED_PATCHES, {})
-	disabled.merge(broken, true)
+	for path in broken:
+		var mods_on: Array = []
+		for a: Dictionary in patch_applied:
+			if a["script"] == path and a["mod"] != "core" and not a["mod"] in mods_on:
+				mods_on.append(a["mod"])
+		if not mods_on.is_empty() and not disabled.get(path) is Dictionary:
+			# first time: turn off only these mods' changes to it (the loader's own stay); still broken -> all
+			disabled[path] = {"mods": mods_on, "why": "did not compile after patching"}
+			for m in mods_on:
+				add_conflict(String(m), "With %s it broke %s: its changes there are off from the next start" % [
+					", ".join(PackedStringArray(mods_on.filter(func(x) -> bool: return x != m))) if mods_on.size() > 1 else "the game", String(path).get_file()])
+		else:
+			disabled[path] = broken[path]
 	_write_text(DISABLED_PATCHES, JSON.stringify(disabled, "\t"))
 	for path in broken:
 		log_error("PATCHED SCRIPT FAILED TO COMPILE: %s. Its patches are disabled from the next start; restart the game." % path)
@@ -1329,7 +1675,7 @@ func _build_overlay() -> void:
 	add_child(_overlay)
 	_refresh_overlay()
 	# no overlay when all is well (the MODS button / F10 window is the UI); keep it for problems
-	_overlay.visible = safe_mode or mods_off or not patch_failures.is_empty() or hood == null
+	_overlay.visible = loader_safe_mode or mods_off or not patch_failures.is_empty() or hood == null
 	get_tree().create_timer(15.0, true).timeout.connect(func() -> void:
 		if not _overlay_full:
 			_overlay.visible = false)
@@ -1339,7 +1685,7 @@ func _refresh_overlay() -> void:
 	var head := "HOOD Mod Loader %s - %d mod(s)  [F10]" % [display_version(), get_loaded_mods().size()]
 	if mods_off:
 		head += "  (MODS OFF)"
-	if safe_mode:
+	if loader_safe_mode:
 		head += "  SAFE MODE: see logs/hood_modloader.log"
 	elif not patch_failures.is_empty():
 		head += "  %d patch error(s): see logs/hood_modloader.log" % patch_failures.size()

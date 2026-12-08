@@ -35,7 +35,10 @@ var _hud_parts: Array = []      # [{make, mod}]
 
 func _init(api) -> void:
 	hood = api
-	add_menu_button("MODS", func() -> void: toggle(MODS_WINDOW), "loader")
+	if not ResourceLoader.exists("res://scripts/ui/menu_mods_window.gd"):   # HOOD before 0.14.36: no MODS of its own
+		add_menu_button("MODS", func() -> void: toggle(MODS_WINDOW), "loader")
+	else:   # the game's MODS window gets a button to ours
+		on_window(&"menu_mods", func(w: Node) -> void: _link_from_game_mods.call_deferred(w))
 	window(MODS_WINDOW, "Mods", _build_mods_window, {"width": 520})
 	on_node("MainMenu", _decorate_main_menu)
 	on_node("MainMenu", _maybe_whats_new)
@@ -86,6 +89,9 @@ func add_menu_button(label: String, callback: Callable, mod_id := "", accent := 
 
 func add_hud(make: Callable, mod_id := "") -> void:
 	_hud_parts.append({"make": make, "mod": mod_id})
+	var hud: Node = UIManager.hud_node() if UIManager.has_method("hud_node") else null
+	if hud != null:   # added while playing (hot reload): show it now
+		_add_hud_part(hud, _hud_parts[-1])
 
 
 func toast(text: String, kind := 0, seconds := 3.0) -> void:
@@ -302,6 +308,7 @@ func _add_menu_button(menu, entry: Dictionary) -> void:
 		return
 	btn.text = _t(String(entry["label"]))
 	btn.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	hood.track(row, String(entry.get("mod", "")))
 	quit_row.get_parent().add_child(row)
 	var under: Control = null
 	if String(entry.get("after", "")) != "":
@@ -333,9 +340,14 @@ func _dump(n: Node, depth: int, max_depth: int) -> void:
 
 func _decorate_hud(hud: Node) -> void:
 	for part in _hud_parts:
-		var c = (part["make"] as Callable).call()
-		if c is Node:
-			hud.add_child(c)
+		_add_hud_part(hud, part)
+
+
+func _add_hud_part(hud: Node, part: Dictionary) -> void:
+	var c = (part["make"] as Callable).call()
+	if c is Node:
+		hood.track(c, String(part["mod"]))
+		hud.add_child(c)
 
 
 static func _strip(n: Node) -> void:
@@ -396,6 +408,8 @@ func _build_mods_window(box: VBoxContainer, _w: Node) -> void:
 		if String(m.get("description", "")) != "":
 			card.add_child(text(String(m["description"])))
 		_guard_block(card, m, es)
+		for c in loader.conflicts.get(String(m["id"]), []):   # two mods doing the same thing
+			card.add_child(text_label("⚠ " + _t(String(c)), UIThemeLegacy.FONT_MD, Color(1, 0.75, 0.3)))
 		var state := String(m.get("_state", "?"))
 		if state == "disabled":
 			card.add_child(text("Disabled", true))
@@ -411,9 +425,13 @@ func _build_mods_window(box: VBoxContainer, _w: Node) -> void:
 		toggle.visible = String(m.get("_guard_state", "ok")) in ["ok", "approved"]
 		toggle.pressed.connect(func() -> void:
 			var on: bool = not loader.is_mod_enabled(mod_id)
-			loader.set_mod_enabled(mod_id, on)
+			var why: String = loader.set_mod_enabled(mod_id, on)
+			if why == "":   # applied now: redraw the list with the new state (SETTINGS button, colours...)
+				toast((_t("%s enabled") if on else _t("%s disabled")) % m.get("name", mod_id), 1)
+				_refresh_mods_window.call_deferred(box)
+				return
 			toggle.text = _t("DISABLE" if on else "ENABLE")
-			note.text = _t("Restart HOOD to apply."))
+			note.text = _t("Restart HOOD to apply.") + "  (" + _t(why) + ")")
 		actions.add_child(toggle)
 		var inst: Object = loader.instances.get(m["id"])
 		if inst != null and inst.has_method("_mod_settings"):
@@ -430,6 +448,33 @@ func _build_mods_window(box: VBoxContainer, _w: Node) -> void:
 	if not loader.patch_failures.is_empty():
 		foot += "  -  " + _t("%d patch error(s), see logs/hood_modloader.log") % loader.patch_failures.size()
 	box.add_child(text(foot, true))
+
+
+## The game's own MODS window (official mods, Workshop): a button at its top opens this loader's (also F10).
+func _link_from_game_mods(w: Node) -> void:
+	if not is_instance_valid(w) or w.find_child("HoodLoaderLink", true, false) != null:
+		return
+	var boxes := w.find_children("*", "VBoxContainer", true, false)
+	if boxes.is_empty():
+		return
+	var b := button(_t("HOOD MOD LOADER  ›"), func() -> void: toggle(MODS_WINDOW), UIThemeLegacy.FONT_MD)
+	b.name = "HoodLoaderLink"
+	(boxes[0] as Node).add_child(b)
+	(boxes[0] as Node).move_child(b, 0)
+	# its top line (os_tagline, set in its scene) says "applies after a restart": not true any more (mod_loader._native_live)
+	if String(w.get("os_tagline")).contains("after a restart"):
+		w.set("os_tagline", _t("Made by players. Turning one on or off applies right away."))
+		if w.has_method("_refresh_top_bar"):
+			w.call("_refresh_top_bar")
+
+
+func _refresh_mods_window(box: VBoxContainer) -> void:
+	if not is_instance_valid(box):
+		return
+	for c in box.get_children():
+		box.remove_child(c)
+		c.queue_free()
+	_build_mods_window(box, null)
 
 
 const GUARD_OK := Color(0.45, 0.85, 0.5)

@@ -114,7 +114,11 @@ func _download() -> void:
 
 func _on_download_finished(ok: bool, why: String) -> void:
 	if ok:
-		_note.text = loader.tr_text("Mods downloaded. Restarting to load them...")
+		if loader.downloads.restarting:
+			_note.text = loader.tr_text("Mods downloaded. Restarting to load them...")
+		else:
+			_downloading = false   # loaded in place: the join goes on
+			_note.text = loader.tr_text("Server mods updated: %s") % ""
 		return
 	_note.text = loader.tr_text("Download failed: %s") % why
 	await get_tree().create_timer(4.0, true).timeout

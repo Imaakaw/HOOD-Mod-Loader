@@ -36,6 +36,7 @@ func add(item: ItemData, mod_id := "") -> ItemData:
 	if item == null or String(item.id) == "":
 		hood.log_error("items.add: item needs an id", mod_id)
 		return null
+	hood.claim("item", String(item.id), mod_id)
 	_items[String(item.id)] = item
 	_insert(item)
 	hood.log_info("item %s (%s)" % [item.id, item.display_name], mod_id)

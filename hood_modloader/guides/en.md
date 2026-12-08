@@ -74,4 +74,4 @@ Every mod is checked before it runs. If yours needs something unusual (internet,
 
 ## More
 
-Full API reference: [MODDING.md](../../MODDING.md) (Spanish) and [README.md](../../README.md) (English and Spanish).
+Full step-by-step guides: [docs/guides](../../docs/guides/README.md). API reference: [MODDING.md](../../MODDING.md) (Spanish) and [README.md](../../README.md) (English and Spanish).

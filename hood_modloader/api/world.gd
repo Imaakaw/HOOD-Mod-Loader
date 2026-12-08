@@ -91,6 +91,7 @@ func _spawn_one(entry: Dictionary) -> void:
 		return
 	var n = (entry["make"] as Callable).call()
 	if n is Node:
+		hood.track(n, String(entry["mod"]))
 		root.add_child(n)
 	else:
 		hood.log_error("world content factory returned no node", entry["mod"])

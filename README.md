@@ -13,13 +13,16 @@ HOOD Mod Loader lets you install mods for HOOD and lets anyone make them: new we
 It never edits `HOOD.exe` or `HOOD.pck`. Everything happens in memory when the game starts, and every mod is checked for malware tricks **before** any of its code runs.
 
 <p align="center">
+  <img src="docs/images/splash.png" alt="Loader splash screen" width="45%">
   <img src="docs/images/mod_guard.png" alt="In-game MODS window with Mod Guard" width="45%">
 </p>
 
 ## Contents
 
 - [Install](#install)
-- [Classic mods: almost any HOOD mod works](#classic-mods-almost-any-hood-mod-works)
+- [Almost any mod works](#almost-any-mod-works)
+- [Living streets](#living-streets)
+- [Voice chat (co-op)](#voice-chat-co-op)
 - [Why this loader](#why-this-loader)
 - [Mod Guard: protection against malicious mods](#mod-guard-protection-against-malicious-mods)
 - [Making mods](#making-mods)
@@ -31,16 +34,18 @@ It never edits `HOOD.exe` or `HOOD.pck`. Everything happens in memory when the g
 
 ## Install
 
-Requirements: HOOD on Steam (Windows). Tested on HOOD 0.14.30 and 0.14.31.
+Requirements: HOOD on Steam (Windows). Tested on HOOD 0.14.30 – 0.14.33.
 
 No installer: you just copy files.
 
 1. Download the latest release zip.
 2. In Steam: **HOOD > right click > Manage > Browse local files**.
-3. Drag `override.cfg`, `hood_modloader` and `mods` from the zip into that folder, next to `HOOD.exe`.
+3. Drag `override.cfg`, `hood_modloader` and `mods` from the zip into that folder, next to `HOOD.exe`. For server hosting, also include `HOOD_Server.bat` and `hood_server.example.cfg`; put `server_directory/` on the public directory host.
 4. Start HOOD. The main menu now has a **MODS** button next to CREDITS.
 
-Got a mod that comes with its own `override.cfg`? Don't copy that file: put the whole mod folder in `HOOD\mods\` (see [Classic mods](#classic-mods-almost-any-hood-mod-works)).
+To host a headless dedicated server or set up the public server list, see [SERVER.md](SERVER.md). The source includes `HOOD_Server.bat`, `hood_server.example.cfg` and the self-hosted `server_directory/` service.
+
+Got a mod that comes with its own `override.cfg`? Don't copy that file: put the whole mod folder in `HOOD\mods\` (see [Almost any mod works](#almost-any-mod-works)).
 
 **Installing mods:** put each mod folder (the one with a `mod.json`) in `HOOD\mods\`, then turn mods on or off in the **MODS** window. The two example mods ship turned off.
 
@@ -49,32 +54,64 @@ Got a mod that comes with its own `override.cfg`? Don't copy that file: put the 
 | Launch option / file in `mods\` | What it does |
 |---|---|
 | `--no-mods` or `mods\DISABLE_MODS` | Start the game without any mod |
-| `--no-splash` or `mods\NO_SPLASH` | Disable a splash registered by a mod |
-| `--profile-mods` | Log [mod startup times](docs/startup-performance.md) |
-| `--no-preload` | Disable background model warmup |
+| `--no-splash` or `mods\NO_SPLASH` | Skip the loader splash screen |
 | Log | `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log` |
 
 **Check your download:** compare the release's SHA-256 with the one published on the release page:
 
 ```powershell
-Get-FileHash .\HOOD_Mod_Loader_v0.9.0.zip -Algorithm SHA256
+Get-FileHash .\HOOD_Mod_Loader_v0.9-Arcane-Workshop.zip -Algorithm SHA256
 ```
 
-## Classic mods: almost any HOOD mod works
+## Almost any mod works
 
-Many HOOD mods are made to be copied next to `HOOD.exe` with their own `override.cfg` (for example **WAF Core**). Copied by hand, their `override.cfg` replaces ours, and two of them break each other.
+Drop a mod in `HOOD\mods\` **exactly as you downloaded it**, folder or `.zip`, made for this loader or not. The loader works out what it is:
 
-With the loader, **drop the mod's folder, as you downloaded it, into `HOOD\mods\`**. No `override.cfg` editing. The loader then:
+| What you drop | What the loader does |
+|---|---|
+| A `.zip`, in any layout (also GitHub's "Download ZIP") | Unpacks it once to the game's data folder and looks inside. Mod Guard checks the zip first; a zip with programs inside is never unpacked. |
+| A HOOD Mod Loader mod (`mod.json`), even inside a download folder, or several in one pack | Loads it normally. |
+| A mod with its own `override.cfg` (e.g. **WAF Core**, **Hood-Gib-Mod**) | Places its files where its author expects them while it is on (next to `HOOD.exe`, or the data folder for `user://` mods), starts its autoloads (`[autoload_prepend]` ones before the game's), applies its `[input]` bindings and other settings, and takes everything away again when you turn it off or delete it. The game's real `override.cfg` is never touched. |
+| A **Godot Mod Loader** mod (`manifest.json` + `mod_main.gd`) | Runs it through a compatibility layer: `ModLoaderMod`, `ModLoaderLog`, `ModLoaderConfig`… script extensions, translations and scene edits work. (Godot Mod Loader 7 "hooks" are not supported.) |
+| A **replacement mod**: files at the game's own paths (textures, sounds, `.glb`/`.fbx` models, fonts, scenes, scripts, JSON…) | Puts them over the game's own files with an overlay pack, converting raw files the way the Godot editor would. `HOOD.pck` is never edited. |
+| A folder of extra game files its scenes expect at `res://<folder>/` (e.g. **WAF Vanilla**) | Places it next to `HOOD.exe` while it is on. |
+| A folder with only `.pck` packs | Mounts them after you allow it (Mod Guard can't look inside a `.pck`). |
 
-- **finds** the mod's `override.cfg`, even one or two folders down, and shows the mod in the MODS window as a classic mod;
-- **checks** the whole folder with Mod Guard, like any other mod;
-- **places** its files where its author expects them while it is on: next to `HOOD.exe`, or in the game's data folder for mods that load from `user://`;
-- **starts** the autoloads listed in its `override.cfg` itself (`/root/<Name>`), without touching the game's `override.cfg`;
-- **removes** those files again when you turn the mod off, when Mod Guard stops it, or when you delete its folder. It never overwrites a file it didn't place and never touches the game's or the loader's files.
+It never overwrites a file it didn't place and never touches the game's or the loader's files. Tested in game with WAF Core 1.0.2, WAF Vanilla, Hood-Gib-Mod (GitHub zip), a Godot Mod Loader mod with a script extension, and texture/sound/model/scene/JSON replacements.
 
-Tested with **WAF Core 1.0.2** (its menu starts and its compatibility files load). Mod Guard asks for your permission first, because WAF runs `reg.exe` and opens your browser for its Mod Bench page. Also tested with a mod laid out like Hood-Gib-Mod (scripts in `user://mods`).
+> Not supported: `.rar` and `.7z` archives (Godot can't open them: unzip them or repack as `.zip`), and a classic mod that replaces one of the game's own autoloads by name (the log says so).
 
-> Limit: a classic mod whose scripts call its autoload by name as a global (`MyAutoload.do_thing()`) needs a real autoload. Most mods use `get_node("/root/...")` or nothing at all.
+### Show FPS
+
+The game's own **SETTINGS** get a **Show FPS** switch under VSync. It shows the frame rate in the top-right corner (green, yellow under 55, red under 30). Off by default, remembered between starts.
+
+### Performance (for weak PCs)
+
+Also in the game's own **SETTINGS**, under Show FPS:
+
+- **Freeze what you can't see:** people, cars and objects out of view pause right where they are and carry on when you can see them again (they stay drawn, with their shadows). People and cars only vanish after 30 seconds in a row behind a building. The street within 35 m of you always stays alive; never police, chases or missions. Works in co-op (it checks every player's view). About **+18% FPS** in our test.
+- **PSX shadows** (on by default): low-resolution, hard-edged sun shadows that suit HOOD's PSX look. About **+15% FPS**.
+- **Upscaling (FSR)** (off by default): AMD FSR 2 on Vulkan / DirectX 12. Helps on dedicated graphics cards at high resolutions; on integrated graphics it can cost FPS.
+- **Pedestrians never pop in front of you:** they appear where no player is looking; the crowd size stays the game's.
+- **Cut-off shadows fixed:** the game's sun shadows stopped at 45 m with a line that moved with you; now they reach 67 m and fade out smoothly, at no FPS cost.
+- **Lower detail far away** (on by default): far people and props switch to their simplified models sooner and far people animate at fewer frames per second, PSX style. Buildings, crowds, traffic and draw distance stay as the game has them.
+
+- **Fewer stutters:** people and car models are loaded in the background when a game starts (96 → 23 frames over 30 ms in our 60 s test).
+- **Faster entry:** the black fade into the game takes 0.35 s instead of 1.7 s.
+
+The loader sets **shadows to LOW** (with PSX shadows and the reach fix) and **draw distance to ULTRA** on every start, and hides those two rows from SETTINGS: same FPS as HIGH shadows + 220 m, with 320 m of city drawn. The game's own Pixelation setting helps a lot too (+25% in our test).
+
+### Living streets
+
+- **Pedestrians get out of the way:** when a car is about to hit them, they run along their own path (sidewalk, crosswalk) and then walk on.
+- **Cars brake for you:** traffic stops for pedestrians and players on foot in its way and waits 2 seconds after you're clear (the game's own check only saw people right at the bumper).
+- **Crashed cars recover:** they back up and retry instead of pushing into each other forever; if still stuck, they go back to their lane where nobody can see it.
+- **Cars turn at dead ends** instead of driving into the wall and teleporting back to the start of the road, and far cars no longer race or teleport in view.
+- **Busier streets around you:** pedestrians one step above your density setting and up to 14 cars (the game: 8). New cars and people appear where nobody is looking, and cars never spawn on top of each other. More people costs some FPS.
+
+### Voice chat (co-op)
+
+Hold **V** to talk. Other players hear you from your character, quieter the farther away they are (up to 45 m), and see a microphone over your head while you talk; you see sound waves in the corner of your screen. It uses Steam's voice (the microphone chosen in Steam, with noise reduction) over the game's own connection, at a few KB/s. On by default; switch it in SETTINGS. Only players with this loader version hear it.
 
 ## Why this loader
 
@@ -89,7 +126,7 @@ There is no other mod loader for HOOD today. The options people use are a generi
 | Changing game scripts | Text patches against readable source the loader rebuilds itself; each patched script is compile-checked on start and auto-disabled if it fails | Script extensions | By hand, in each mod |
 | Game API | HOOD-specific: items, vehicles and dealer, phone apps, quests, jobs, map, menus, HUD, native windows, runtime .fbx/.glb/.png | Generic (load mods, logs, options) | None |
 | In-game mod menu | **MODS** button next to CREDITS, in HOOD's style: on/off, settings, open folder | Depends on the game | None (edit the script files) |
-| Game updates | Patches anchored on text; the cache rebuilds itself; if an update removes something, only that feature switches off and the log says what. Tested through 0.14.30 → 0.14.31 | Depends on the game | Usually break silently |
+| Game updates | Patches anchored on text; the cache rebuilds itself; if an update removes something, only that feature switches off and the log says what. Tested through 0.14.30 → 0.14.33 | Depends on the game | Usually break silently |
 | Other mods | **Classic `override.cfg` mods work too**: drop them in `mods\`, the loader places and starts them | Its own format only | They overwrite each other's `override.cfg` |
 | Multiplayer | Mod check on join (warn or block) + `hood.net` messages and shared values for mods | Up to each game | None |
 | Protection against malicious mods | **Mod Guard**: every mod is checked before its code runs (below) | No | No |
@@ -197,6 +234,7 @@ HOOD's co-op is player-hosted, and mods run on each player's PC. The loader keep
 - **Mod check on join.** When someone joins, their loader and the host's compare mod lists, versions and content. Both sides see exactly what is missing, extra or different. Players who join without the loader are noticed too.
 - **Warn or block.** By default the host gets a warning. In the MODS window the host can switch to **block**, and then players whose mods differ are removed.
 - **`hood.net` for mods.** Mods can send messages between players (`send_to_host`, `broadcast`, `send_to`, `on`) and share values the host owns (`share`, `shared`, `on_shared`). Players who join later get the shared values too. It only talks to other players' loaders, so it never triggers Mod Guard.
+- **Voice chat.** Hold V to talk to the others (see [Voice chat](#voice-chat-co-op)).
 - **Local-only mods.** A mod that only changes your own screen can say `"multiplayer": "local"` in its `mod.json`, and it's left out of the comparison.
 
 ```gdscript
@@ -216,10 +254,10 @@ Tested with two copies of HOOD on one PC (host + client via `127.0.0.1`): mod ch
 - **Co-op:** everyone should have the same mods. The loader checks it when players join (see [Multiplayer](#multiplayer)).
 - **Game updates:** HOOD is in Early Access. If an update changes something a mod relies on, that feature switches off and the log says what.
 - **"Verify integrity of game files" in Steam:** safe. The loader adds files and never changes the game's own.
-- **My antivirus complains:** the loader has no programs in it, only text scripts and translations. Check the SHA-256 of your download against the release page.
+- **My antivirus complains:** the loader has no programs in it, only text scripts, a picture, a song and translations. Check the SHA-256 of your download against the release page.
 - **HOOD is made by AOZ.** This is an unofficial fan project. Do not share the game's files or decompiled code.
 
-Credits: HOOD Mod Loader by **JuCyCaaT**.
+Credits: HOOD Mod Loader by **JuCyCaaT**. Splash music: "JET SET!" by XmegaLxl.
 
 ## Open source: project layout and contributing
 
@@ -228,31 +266,18 @@ override.cfg              the only line HOOD reads: starts the loader before the
 hood_modloader/
   mod_loader.gd           core: finds mods, Mod Guard, patches game scripts, translations, starts mods
   late.gd                 runs after the game's systems are up and starts the mods
-  core_patches.gd         the loader's own small patches to HOOD (phone, quests, dealer, custom splash hook...)
+  core_patches.gd         the loader's own small patches to HOOD (phone, quests, dealer, splash...)
   script_patcher.gd       applies text patches and mounts them as a script pack in memory
   gdc_source.gd           decompiler for HOOD's compiled scripts (to patch them by text)
   security/mod_guard.gd   Mod Guard: the checks run on every mod before it loads
   classic_mods.gd         runs mods made for override.cfg (places their files, starts their autoloads)
   api/                    the `hood` object mods receive (items, vehicles, phone, quests, ui...)
+  splash/                 splash screen (script, timing, logo, song)
   lang/                   the loader's translations
   guides/                 guides for mod developers, 12 languages
 mods/                     the two example mods (with lang/)
-tools/                    dev tools: Python decompiler and audio analysis
+tools/                    dev tools: Python decompiler, beat analysis for the splash
 ```
-
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:e52335492c6179506100e0075c327c4d999fdf99c169c1a7597f10ac92a2880b -->
-
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:10537eae6af97922f30e7649805edf5035f69befdfad0f0e176d96085f67700a -->
-
-The built-in loader splash has been removed. Mods can register their own optional splash; see [the hook and cleanup guide](docs/splash-assets.md).
-
-<!-- /coderabbit-ai-generated:v1 -->
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 The loader is plain GDScript: there is nothing to build. To work on it, copy `override.cfg`, `hood_modloader` and `mods` next to `HOOD.exe`, edit them there and restart HOOD. The log in `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log` tells you what loaded, what was patched and what failed.
 
@@ -264,7 +289,7 @@ Contributions are welcome:
 
 Never commit HOOD's files or decompiled code (`.gitignore` blocks `.pck`/`.gdc`/`decompiled/`).
 
-**License:** the code is [MIT](LICENSE). The logo is not covered by it (see `LICENSE`). HOOD belongs to AOZ.
+**License:** the code is [MIT](LICENSE). The logo and the splash song are not covered by it (see `LICENSE`). HOOD belongs to AOZ.
 
 ---
 
@@ -274,14 +299,16 @@ Never commit HOOD's files or decompiled code (`.gitignore` blocks `.pck`/`.gdc`/
 
 ### Instalación
 
-Necesitas HOOD en Steam (Windows). Probado en HOOD 0.14.30 y 0.14.31.
+Necesitas HOOD en Steam (Windows). Probado en HOOD 0.14.30 – 0.14.33.
 
 Sin instalador: solo se copian archivos.
 
 1. Descarga el zip de la última versión.
 2. En Steam: **HOOD > clic derecho > Administrar > Ver archivos locales**.
-3. Arrastra `override.cfg`, `hood_modloader` y `mods` del zip a esa carpeta, al lado de `HOOD.exe`.
+3. Arrastra `override.cfg`, `hood_modloader` y `mods` del zip a esa carpeta, al lado de `HOOD.exe`. Para alojar servidores, incluye también `HOOD_Server.bat` y `hood_server.example.cfg`; pon `server_directory/` en el host del directorio público.
 4. Abre HOOD. En el menú principal aparece un botón **MODS** al lado de CRÉDITOS.
+
+Para alojar un servidor dedicado headless o configurar la lista pública, mira [SERVER.md](SERVER.md). El código fuente incluye `HOOD_Server.bat`, `hood_server.example.cfg` y el servicio autohospedado `server_directory/`.
 
 ¿Tienes un mod que trae su propio `override.cfg`? No copies ese archivo: mete la carpeta entera del mod en `HOOD\mods\` (mira [Mods clásicos](#mods-clásicos-casi-cualquier-mod-de-hood-funciona)).
 
@@ -292,28 +319,56 @@ Sin instalador: solo se copian archivos.
 | Opción o archivo en `mods\` | Qué hace |
 |---|---|
 | `--no-mods` o `mods\DISABLE_MODS` | Arrancar sin ningún mod |
-| `--no-splash` o `mods\NO_SPLASH` | Desactivar un splash registrado por un mod |
-| `--profile-mods` | Registrar los [tiempos de arranque](docs/startup-performance.md) |
-| `--no-preload` | Desactivar la precarga de modelos en segundo plano |
+| `--no-splash` o `mods\NO_SPLASH` | Quitar la pantalla del loader |
 | Registro | `%APPDATA%\Godot\app_userdata\HOOD\logs\hood_modloader.log` |
 
 **Comprueba tu descarga:** compara su SHA-256 con el que aparece en la página de la versión (`Get-FileHash .\HOOD_Mod_Loader_v0.7.0.zip -Algorithm SHA256`).
 
-### Mods clásicos: casi cualquier mod de HOOD funciona
+### Funciona casi cualquier mod
 
-Muchos mods de HOOD están hechos para copiarse al lado de `HOOD.exe` con su propio `override.cfg`, como **WAF Core**. Si los copias a mano, su `override.cfg` pisa el nuestro, y dos de ellos se rompen entre sí.
+Mete el mod en `HOOD\mods\` **tal cual lo descargaste**, carpeta o `.zip`, esté hecho para este loader o no. El loader averigua qué es:
 
-Con el loader, **mete la carpeta del mod, tal cual la descargaste, en `HOOD\mods\`**. No hace falta tocar `override.cfg`. Entonces el loader:
+- **Un `.zip` con cualquier estructura** (también el "Download ZIP" de GitHub): lo descomprime una vez en la carpeta de datos del juego y mira dentro. Mod Guard revisa el zip antes; un zip con programas dentro nunca se descomprime.
+- **Un mod de HOOD Mod Loader** (`mod.json`), aunque venga dentro de otra carpeta, o varios en un mismo paquete.
+- **Un mod con su propio `override.cfg`** (WAF Core, Hood-Gib-Mod…): coloca sus archivos donde los espera su autor mientras está activado, arranca sus autoloads (los de `[autoload_prepend]` antes que los del juego), aplica sus controles `[input]` y demás ajustes, y lo retira todo al desactivarlo o borrarlo. El `override.cfg` del juego no se toca.
+- **Un mod de Godot Mod Loader** (`manifest.json` + `mod_main.gd`): funciona con una capa de compatibilidad (`ModLoaderMod`, `ModLoaderLog`, `ModLoaderConfig`…). Las "hooks" de Godot Mod Loader 7 no están soportadas.
+- **Un mod que reemplaza archivos del juego** (texturas, sonidos, modelos `.glb`/`.fbx`, fuentes, escenas, scripts, JSON…): los pone por encima de los del juego con un paquete superpuesto y convierte los archivos sueltos como lo haría el editor de Godot. `HOOD.pck` nunca se modifica.
+- **Una carpeta de archivos extra** que sus escenas esperan en `res://<carpeta>/` (WAF Vanilla): la coloca al lado de `HOOD.exe`.
+- **Una carpeta con solo paquetes `.pck`**: los monta cuando le das permiso.
 
-- **encuentra** su `override.cfg`, aunque esté una o dos carpetas más adentro, y lo muestra en la ventana MODS como mod clásico;
-- **lo revisa** entero con Mod Guard, como cualquier otro mod;
-- **coloca** sus archivos donde su autor los espera mientras está activado: al lado de `HOOD.exe`, o en la carpeta de datos del juego si el mod carga desde `user://`;
-- **arranca** él mismo los autoloads de su `override.cfg` (`/root/<Nombre>`), sin tocar el `override.cfg` del juego;
-- **retira** esos archivos cuando lo desactivas, cuando Mod Guard lo para o cuando borras su carpeta. Nunca sobrescribe un archivo que no puso él y nunca toca los del juego ni los del loader.
+No admite archivos `.rar` ni `.7z` (Godot no puede abrirlos: descomprímelos o pásalos a `.zip`).
 
-Probado con **WAF Core 1.0.2**: arranca su menú y carga sus archivos de compatibilidad. Mod Guard pide tu permiso primero, porque WAF ejecuta `reg.exe` y abre el navegador para su página Mod Bench. También probado con un mod organizado como Hood-Gib-Mod (scripts en `user://mods`).
+### Mostrar FPS
 
-> Límite: un mod clásico cuyos scripts llaman a su autoload por nombre, como variable global (`MiAutoload.hacer()`), necesita un autoload real. La mayoría usan `get_node("/root/...")` o nada.
+Los **AJUSTES** del propio juego tienen una casilla **Mostrar FPS** debajo de VSync. Muestra los FPS arriba a la derecha (verde; amarillo por debajo de 55; rojo por debajo de 30). Apagado por defecto y se recuerda.
+
+### Rendimiento (para PCs de gama baja)
+
+También en los **AJUSTES** del juego, debajo de Mostrar FPS:
+
+- **Congelar lo que no ves:** las personas, coches y objetos fuera de cámara se pausan justo donde están y siguen cuando vuelves a verlos (se siguen viendo, con su sombra). Las personas y coches solo desaparecen tras 30 segundos seguidos detrás de un edificio. La calle a menos de 35 m de ti siempre sigue viva; nunca la policía, persecuciones ni misiones. Funciona en cooperativo (mira la vista de todos los jugadores). Cerca de **+18 % de FPS** en nuestra prueba.
+- **Sombras PSX** (activadas por defecto): sombras del sol de baja resolución y borde duro, a juego con la estética PSX de HOOD. Cerca de **+15 % de FPS**.
+- **Escalado (FSR)** (apagado por defecto): AMD FSR 2 con Vulkan / DirectX 12. Ayuda con gráficas dedicadas a resoluciones altas; con gráficas integradas puede costar FPS.
+- **Los peatones ya no aparecen delante de ti:** salen donde ningún jugador está mirando; la cantidad de gente es la del juego.
+- **Sombras cortadas, arregladas:** las sombras del sol del juego se cortaban a 45 m con una línea que se movía contigo; ahora llegan a 67 m y se desvanecen suavemente, sin coste de FPS.
+- **Menos detalle a lo lejos** (activado por defecto): las personas y props lejanos pasan antes a sus modelos simplificados y las personas lejanas se animan con menos imágenes por segundo, al estilo PSX. Los edificios, la cantidad de gente, el tráfico y la distancia de dibujado se quedan como los tiene el juego.
+
+- **Menos tirones:** los modelos de personas y coches se cargan en segundo plano al empezar la partida (de 96 a 23 imágenes de más de 30 ms en nuestra prueba de 60 s).
+- **Entrada más rápida:** el fundido a negro al entrar a la partida dura 0,35 s en vez de 1,7 s.
+
+El loader pone las **sombras en BAJO** (con las sombras PSX y el arreglo del alcance) y la **distancia de dibujado en ULTRA** en cada arranque, y oculta esas dos filas de los AJUSTES: los mismos FPS que sombras ALTAS + 220 m, con 320 m de ciudad visibles. El ajuste del propio juego Pixelación también ayuda mucho (+25 % en nuestra prueba).
+
+### Calles vivas
+
+- **Los peatones se apartan:** cuando un coche va a atropellarlos, corren por su propio camino (acera, paso de cebra) y luego siguen andando.
+- **Los coches frenan por ti:** el tráfico para ante peatones y jugadores a pie que tiene delante y espera 2 segundos después de que te quitas (el juego solo los veía pegados al parachoques).
+- **Los coches que chocan se recuperan:** dan marcha atrás y lo vuelven a intentar en vez de quedarse empujando para siempre; si siguen atascados, vuelven a su carril donde nadie lo ve.
+- **Los coches giran en los callejones** en vez de chocar contra la pared y teletransportarse al inicio de la calle, y los coches lejanos ya no van a toda velocidad ni se teletransportan a la vista.
+- **Más vida a tu alrededor:** peatones un nivel por encima de tu ajuste de densidad y hasta 14 coches (el juego: 8). Los coches y personas nuevos aparecen donde nadie mira, y los coches nunca aparecen uno encima de otro. Más gente cuesta algo de FPS.
+
+### Chat de voz (cooperativo)
+
+Mantén **V** para hablar. Los demás jugadores te oyen desde tu personaje, más bajo cuanto más lejos (hasta 45 m), y ven un micrófono sobre tu cabeza mientras hablas; tú ves unas ondas en la esquina de tu pantalla. Usa la voz de Steam (el micrófono elegido en Steam, con reducción de ruido) por la propia conexión del juego, con pocos KB/s. Activado por defecto; se cambia en AJUSTES. Solo lo oyen los jugadores con esta versión del loader.
 
 ### Por qué este loader
 
@@ -323,7 +378,7 @@ Hoy no existe otro mod loader para HOOD. Lo que hay es el loader genérico de Go
 - **No toca archivos del juego:** instalar es copiar y desinstalar es borrar.
 - **Arranca antes que el juego:** carga antes que sus 25 sistemas, así que puede cambiar sus scripts antes de que se usen. Los loaders que entran por `override.cfg` de la forma normal cargan los últimos.
 - **Parches seguros:** cada script parcheado se comprueba al arrancar y, si falla, se desactiva solo.
-- **Aguanta actualizaciones:** probado con la 0.14.30 → 0.14.31. Si una actualización quita algo, solo se apaga esa función y el registro dice cuál.
+- **Aguanta actualizaciones:** probado de la 0.14.30 a la 0.14.33. Si una actualización quita algo, solo se apaga esa función y el registro dice cuál.
 - **Menú MODS dentro del juego:** con el estilo de HOOD, para activar y desactivar mods, abrir sus ajustes y abrir la carpeta.
 - **Mods clásicos:** los mods que traen su propio `override.cfg` también funcionan: se meten en `mods\` y el loader los coloca y los arranca.
 - **Mod Guard:** protección contra mods maliciosos. Ningún otro lo tiene.
@@ -359,6 +414,7 @@ El co-op de HOOD lo aloja un jugador y los mods corren en cada PC. El loader lo 
 - **Comprobación al entrar:** cuando alguien se une, su loader y el del host comparan listas, versiones y contenido. Los dos ven qué falta, qué sobra y qué es distinto, y también se detecta a quien entra sin el loader.
 - **Avisar o bloquear:** por defecto el host recibe un aviso. En la ventana MODS puede cambiarlo a **bloquear**, y entonces los jugadores con mods distintos salen de la partida.
 - **`hood.net` para los mods:** mensajes entre jugadores (`send_to_host`, `broadcast`, `send_to`, `on`) y valores que comparte el host (`share`, `shared`, `on_shared`), que también reciben los que entran más tarde. No dispara Mod Guard.
+- **Chat de voz:** mantén V para hablar con los demás (mira [Chat de voz](#chat-de-voz-cooperativo)).
 - **Mods solo locales:** un mod que solo cambia tu pantalla puede poner `"multiplayer": "local"` en su `mod.json` y no cuenta en la comparación.
 
 Probado con dos copias de HOOD en el mismo PC (host y cliente por `127.0.0.1`).
