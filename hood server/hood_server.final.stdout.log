@@ -1,0 +1,198 @@
+Starting HOOD dedicated server. Press Ctrl+C to stop the restart loop.
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[ModLoader] HOOD Mod Loader 0.9.9 | Godot 4.7.2-stable (official) | HOOD 0.14.33 | D:/SteamLibrary/steamapps/common/HOOD
+[ModLoader] [reshape_arms] Mod Guard: allowed by the player (hidden_code): hidden_code: hood_mods/reshape_arms/attachments.gd:166 GDScript.new; hidden_code: hood_mods/reshape_arms/attachments.gd:167 .source_code; hidden_code: hood_mods/reshape_arms/glock_mod.gd:509 GDScript.new; hidden_code: hood_mods/reshape_arms/glock_mod.gd:510 .source_code; hidden_code: hood_mods/reshape_arms/mod_main.gd:287 GDScript.new; hidden_code: hood_mods/reshape_arms/mod_main.gd:288 .source_code
+[ModLoader] found 2 mod(s): fusibles_pro, reshape_arms
+[ModLoader] [reshape_arms] classic mod: 193 file(s) in place (0 written, 0 skipped)
+[ModLoader] patch cache hit: 26 script(s), 54 patch(es)
+[ModLoader] early phase done in 13 ms
+[ItemDB] loaded 293 items, 46 recipes
+[Music] 10 track(s)
+[ModLoader] verified 26 patched script(s)
+[ModLoader] quality locked: shadows LOW, draw distance ULTRA
+[ModLoader] [loader] 11 language(s) loaded
+[ModLoader] [fusibles_pro] 11 language(s) loaded
+[ModLoader] [fusibles_pro] loaded Fusibles Pro v2.1.0 by JuCyCaaT
+[ModLoader] [reshape_arms] classic mod Reshape Arms v? started (Mod_reshape_arms)
+[ModLoader] 2 mod(s) loaded of 2 found | fingerprint 57f4b4156c08 | features phone phone_glyph quests conditions vehicles jobs splash guns world settings_fps far_detail fast_fade dedicated_server ped_spawn traffic_unstick traffic_hold traffic_view printer_net pot_net pump_net sprinkler_fx idle_throttle
+[ModLoader] ui: main menu ready (row true, quit true, button true)
+[ModLoader] ui: menu button 'MODS' added (/root/Boot/UILayer/UIRoot/MainMenu/SheetView/Panel/VBox/ModRow_MODS)
+[ModLoader] [fusibles_pro] breaker panel added to the fuse box window
+[Save] loaded household from user://saves/slot_3.json
+[Net] hosting via port 27015, 8 slot(s)
+[ModLoader] dedicated server 'HOOD Local Server' started on UDP 27015 (8 slots), save slot 3
+[ModLoader] freeze: 97 people/car(s), 3453 object(s) watched
+[ModLoader] [fusibles_pro] save slot 3: 0 upgraded fuse box(es)
+[ModLoader] streets: 7 dead-end road(s) now turn into the next street, 28 still end (cars wait there out of sight)
+[ModLoader] streets: pedestrian density x4 (up to 144)
+[ModLoader] streets: traffic up to 14 cars, one every 1.4 s, +1 car on 6 road(s)
+[ModLoader] preloaded 45 character model(s) and NPC/vehicle scene(s) in 1279 ms
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[Net] peer 1215779032 connected
+[ModLoader] multiplayer: Peer 1215779032 joined with the same mods
+[ModLoader] dedicated server autosaved slot 3
+[World] spawning player for peer 1215779032 (beside_host spawn at (10.6, 0.35, 56.1))
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+Server stopped with exit code -1. Restarting in 10 seconds.
+Starting HOOD dedicated server. Press Ctrl+C to stop the restart loop.
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[ModLoader] HOOD Mod Loader 0.9.9 | Godot 4.7.2-stable (official) | HOOD 0.14.33 | D:/SteamLibrary/steamapps/common/HOOD
+[ModLoader] [reshape_arms] Mod Guard: allowed by the player (hidden_code): hidden_code: hood_mods/reshape_arms/attachments.gd:166 GDScript.new; hidden_code: hood_mods/reshape_arms/attachments.gd:167 .source_code; hidden_code: hood_mods/reshape_arms/glock_mod.gd:509 GDScript.new; hidden_code: hood_mods/reshape_arms/glock_mod.gd:510 .source_code; hidden_code: hood_mods/reshape_arms/mod_main.gd:287 GDScript.new; hidden_code: hood_mods/reshape_arms/mod_main.gd:288 .source_code
+[ModLoader] found 2 mod(s): fusibles_pro, reshape_arms
+[ModLoader] [reshape_arms] classic mod: 193 file(s) in place (0 written, 0 skipped)
+[ModLoader] patch cache hit: 26 script(s), 54 patch(es)
+[ModLoader] early phase done in 36 ms
+[ItemDB] loaded 293 items, 46 recipes
+[Music] 10 track(s)
+[ModLoader] verified 26 patched script(s)
+[ModLoader] quality locked: shadows LOW, draw distance ULTRA
+[ModLoader] [loader] 11 language(s) loaded
+[ModLoader] [fusibles_pro] 11 language(s) loaded
+[ModLoader] [fusibles_pro] loaded Fusibles Pro v2.1.0 by JuCyCaaT
+[ModLoader] [reshape_arms] classic mod Reshape Arms v? started (Mod_reshape_arms)
+[ModLoader] 2 mod(s) loaded of 2 found | fingerprint 57f4b4156c08 | features phone phone_glyph quests conditions vehicles jobs splash guns world settings_fps far_detail fast_fade dedicated_server ped_spawn traffic_unstick traffic_hold traffic_view printer_net pot_net pump_net sprinkler_fx idle_throttle
+[ModLoader] ui: main menu ready (row true, quit true, button true)
+[ModLoader] ui: menu button 'MODS' added (/root/Boot/UILayer/UIRoot/MainMenu/SheetView/Panel/VBox/ModRow_MODS)
+[ModLoader] [fusibles_pro] breaker panel added to the fuse box window
+[Save] loaded household from user://saves/slot_3.json
+[Net] hosting via port 27015, 8 slot(s)
+[ModLoader] dedicated server 'HOOD Local Server' started on UDP 27015 (8 slots), save slot 3
+[World] spawning player for peer 1 (saved spawn at (10.6, 0.35, 56.1))
+[Player] local player ready (peer 1)
+[ModLoader] freeze: 97 people/car(s), 3453 object(s) watched
+[ModLoader] [fusibles_pro] save slot 3: 0 upgraded fuse box(es)
+[ModLoader] parked the dedicated host actor outside the world; NPCs and saves ignore it
+[ModLoader] streets: 7 dead-end road(s) now turn into the next street, 28 still end (cars wait there out of sight)
+[ModLoader] streets: pedestrian density x4 (up to 144)
+[ModLoader] streets: traffic up to 14 cars, one every 1.4 s, +1 car on 6 road(s)
+[ModLoader] preloaded 45 character model(s) and NPC/vehicle scene(s) in 1396 ms
+[Boot] new game in play: handing over to the story
+NpcNav: navmesh ready, 18998 polygons (scene parse 1820 ms over 110 frames, main thread 243.8 ms, worst frame 5.3 ms, furniture filed 5.2 ms, rest 5.3 ms; bake 2910 ms)
+NpcNav: 329 of 339 doors linked
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[Net] peer 948168992 connected
+[ModLoader] multiplayer: Peer 948168992 joined with the same mods
+[World] spawning player for peer 948168992 (saved spawn at (10.6, 0.35, 56.1))
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[Net] peer 2031814079 connected
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] multiplayer: Peer 2031814079 joined with the same mods
+[World] spawning player for peer 2031814079 (saved spawn at (12.69375, 0.18, 175.8158))
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+[ModLoader] dedicated server autosaved slot 3
+src\steamnetworkingsockets\clientlib\steamnetworkingsockets_socketthread.cpp (3835) : Trying to close low level socket support, but we still have sockets open!
+¿Desea terminar el trabajo por lotes (S/N)? 
