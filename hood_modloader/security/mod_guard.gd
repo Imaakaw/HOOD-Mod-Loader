@@ -58,6 +58,26 @@ const HIDDEN_NAMES := ["execute", "create_process", "create_instance", "shell_op
 
 static var _regexes := {}
 
+const FILE_CACHE_MAX_ENTRIES := 2048
+const FILE_CACHE_MAX_COST := 32 * 1024 * 1024
+const FILE_CACHE_MAX_ENTRY_COST := 128 * 1024
+const FILE_CACHE_SCHEMA := 1
+const FILE_CACHE_RELATIVE_PATH := "hood_modloader/scan_cache_v1.json"
+const FILE_CACHE_MAGIC := "HML_GUARD_CACHE_V1"
+const FILE_CACHE_MAX_DISK_BYTES := 32 * 1024 * 1024
+
+# Our cache, not something a mod gets to ship. The checksum catches corruption,
+# not code already running as this OS user. This isn't a sandbox.
+# Cache raw file findings only; never cache approvals, verdicts or declared permissions.
+static var _file_cache: Dictionary = {}
+static var _file_cache_cost := 0
+static var _file_cache_stamp := ""
+static var _file_cache_bound := false
+static var _file_cache_disabled := false
+static var _file_cache_dirty := false
+static var _file_cache_saved_order := PackedStringArray()
+static var _file_cache_disk_path := ""
+
 
 ## Scans a mod folder. Returns {verdict, findings:[{perm, file, line, text}], perms, undeclared, hash}.
 static func scan_dir(dir_path: String, declared: Array) -> Dictionary:
@@ -67,11 +87,13 @@ static func scan_dir(dir_path: String, declared: Array) -> Dictionary:
 	var findings: Array = []
 	var hc := HashingContext.new()
 	hc.start(HashingContext.HASH_SHA256)
+	var cache_stamp := _file_cache_signature()
 	for rel in files:
 		var bytes := FileAccess.get_file_as_bytes(dir_path.path_join(rel))
 		hc.update(rel.to_utf8_buffer())
 		hc.update(bytes)
-		_scan_file(rel, bytes, findings)
+		_scan_file_cached(rel, bytes, findings, cache_stamp)
+	_save_file_cache(cache_stamp)
 	return _result(findings, declared, hc.finish().hex_encode())
 
 
@@ -86,14 +108,16 @@ static func scan_zip(zip_path: String, declared: Array) -> Dictionary:
 	hc.start(HashingContext.HASH_SHA256)
 	var names := zr.get_files()
 	names.sort()
+	var cache_stamp := _file_cache_signature()
 	for rel in names:
 		if rel.ends_with("/"):
 			continue
 		var bytes := zr.read_file(rel)
 		hc.update(rel.to_utf8_buffer())
 		hc.update(bytes)
-		_scan_file(rel, bytes, findings)
+		_scan_file_cached(rel, bytes, findings, cache_stamp)
 	zr.close()
+	_save_file_cache(cache_stamp)
 	return _result(findings, declared, hc.finish().hex_encode())
 
 
@@ -134,6 +158,287 @@ static func _sha(bytes: PackedByteArray) -> String:
 	return hc.finish().hex_encode()
 
 
+static func _reset_file_cache(stamp: String) -> void:
+	_file_cache.clear()
+	_file_cache_cost = 0
+	_file_cache_stamp = stamp
+	_file_cache_dirty = true
+
+
+# Check the engine and implementation on first use. If the files change mid-launch,
+# we might still be running the old script. Why trust that cache?
+# Stop reading/writing it until the next process starts.
+static func _file_cache_signature() -> String:
+	if _file_cache_disabled:
+		return ""
+	var scanner := FileAccess.get_sha256("res://hood_modloader/security/mod_guard.gd")
+	var parser := FileAccess.get_sha256("res://hood_modloader/gdc_source.gd")
+	var resource_parser := "none"
+	var resource_path := "res://hood_modloader/security/resource_scan.gd"
+	if FileAccess.file_exists(resource_path):
+		resource_parser = FileAccess.get_sha256(resource_path)
+	if scanner.is_empty() or parser.is_empty() or resource_parser.is_empty():
+		_file_cache_disabled = true
+		_reset_file_cache("")
+		return ""
+	var engine := Engine.get_version_info()
+	var stamp := JSON.stringify([FILE_CACHE_SCHEMA, scanner, parser, resource_parser,
+		engine.get("string", ""), engine.get("hash", "")]).sha256_text()
+	if not _file_cache_bound:
+		_file_cache_bound = true
+		_file_cache_disk_path = _resolve_file_cache_path()
+		_reset_file_cache(stamp)
+		_load_file_cache(stamp)
+	elif stamp != _file_cache_stamp:
+		_file_cache_disabled = true
+		_reset_file_cache("")
+		return ""
+	if _file_cache_cost < 0 or _file_cache_cost > FILE_CACHE_MAX_COST or _file_cache.size() > FILE_CACHE_MAX_ENTRIES:
+		_reset_file_cache(stamp)
+	return stamp
+
+
+static func _absolute_cache_path(path: String) -> String:
+	var normalized := path.replace("\\", "/").simplify_path()
+	if not normalized.is_absolute_path() or normalized.begins_with("res://") or normalized.begins_with("user://"):
+		return ""
+	return normalized.trim_suffix("/")
+
+
+static func _cache_path_under(path: String, root: String) -> bool:
+	if OS.get_name() == "Windows":
+		path = path.to_lower()
+		root = root.to_lower()
+	return path == root or path.begins_with(root + "/")
+
+
+# Don't follow existing symlinks or reparse points, even if the path looks right.
+# We can create missing child directories ourselves.
+static func _cache_path_has_link(path: String) -> bool:
+	var current := path
+	while not current.is_empty():
+		var parent := current.get_base_dir()
+		if parent.is_empty() or parent == current:
+			break
+		var dir := DirAccess.open(parent)
+		if dir != null and dir.is_link(current.get_file()):
+			return true
+		current = parent
+	return false
+
+
+# Classic mods can put files in the game dir and user://. Use the OS cache instead.
+# No mod-supplied path bits or overlap. If that isn't safe, just use memory.
+static func _resolve_file_cache_path() -> String:
+	var base := _absolute_cache_path(OS.get_cache_dir())
+	var game := _absolute_cache_path(OS.get_executable_path().get_base_dir())
+	var user := _absolute_cache_path(ProjectSettings.globalize_path("user://"))
+	var project := _absolute_cache_path(ProjectSettings.globalize_path("res://"))
+	if base.is_empty() or game.is_empty() or user.is_empty() or not DirAccess.dir_exists_absolute(base):
+		return ""
+	var path := base.path_join(FILE_CACHE_RELATIVE_PATH)
+	var folder := path.get_base_dir()
+	var roots: Array[String] = [game, user]
+	if not project.is_empty():
+		roots.append(project)
+	for root in roots:
+		if _cache_path_under(folder, root) or _cache_path_under(root, folder):
+			return ""
+	if _cache_path_has_link(path):
+		return ""
+	return path
+
+
+static func _cache_integer(value: Variant) -> bool:
+	if not (value is int or value is float):
+		return false
+	var number := float(value)
+	return is_finite(number) and number >= 0.0 and number <= 2147483647.0 and number == floor(number)
+
+
+static func _cache_digest(value: String) -> bool:
+	return value.length() == 64 and _regex("^[0-9a-f]{64}$").search(value) != null
+
+
+# Check the file identity first. Cached paths are just strings to compare, never files to open.
+static func _cache_relative_path(stamp: String, key: String) -> String:
+	var prefix := stamp + ":"
+	if not key.begins_with(prefix) or key.length() <= prefix.length() + 65:
+		return ""
+	if not _cache_digest(key.substr(prefix.length(), 64)) or key[prefix.length() + 64] != ":":
+		return ""
+	var rel := key.substr(prefix.length() + 65)
+	return rel if rel.length() <= 4096 else ""
+
+
+static func _decode_cached_findings(rel: String, value: Variant) -> Variant:
+	if not value is Array or value.size() > FILE_CACHE_MAX_ENTRY_COST / 512:
+		return null
+	var rows: Array = []
+	for f in value:
+		if not f is Dictionary or f.size() != 4 or not f.get("perm") is String or not f.get("file") is String \
+				or not f.get("text") is String or not _cache_integer(f.get("line")):
+			return null
+		if f["file"] != rel or (f["perm"] != "blocked" and not PERMS.has(f["perm"])):
+			return null
+		rows.append({"perm": f["perm"], "file": rel, "line": int(f["line"]), "text": f["text"]})
+	return rows
+
+
+# Validate the whole bounded cache before using any entries. Missing, broken or wrong version? Cold scan.
+static func _load_file_cache(stamp: String) -> void:
+	if _file_cache_disk_path.is_empty():
+		return
+	var f := FileAccess.open(_file_cache_disk_path, FileAccess.READ)
+	if f == null:
+		return
+	if f.get_length() > FILE_CACHE_MAX_DISK_BYTES:
+		return
+	var text := f.get_as_text()
+	var prefix := FILE_CACHE_MAGIC + "\n"
+	if not text.begins_with(prefix) or text.length() <= prefix.length() + 65:
+		return
+	var checksum := text.substr(prefix.length(), 64)
+	if not _cache_digest(checksum) or text[prefix.length() + 64] != "\n":
+		return
+	var payload := text.substr(prefix.length() + 65)
+	if payload.sha256_text() != checksum:
+		return
+	var data: Variant = JSON.parse_string(payload)
+	if not data is Dictionary or data.size() != 3 or not _cache_integer(data.get("schema")) \
+			or int(data["schema"]) != FILE_CACHE_SCHEMA or data.get("stamp") != stamp or not data.get("entries") is Array:
+		return
+	var entries: Array = data["entries"]
+	if entries.size() > FILE_CACHE_MAX_ENTRIES:
+		return
+	var restored: Dictionary = {}
+	var total := 0
+	for entry in entries:
+		if not entry is Dictionary or entry.size() != 2 or not entry.get("key") is String:
+			return
+		var key: String = entry["key"]
+		var rel := _cache_relative_path(stamp, key)
+		if rel.is_empty() or restored.has(key):
+			return
+		var rows: Variant = _decode_cached_findings(rel, entry.get("findings"))
+		if rows == null:
+			return
+		var cost := _file_cache_entry_cost(key, rows)
+		total += cost
+		if cost > FILE_CACHE_MAX_ENTRY_COST or total > FILE_CACHE_MAX_COST:
+			return
+		restored[key] = {"findings": rows, "cost": cost}
+	_file_cache = restored
+	_file_cache_cost = total
+	_file_cache_saved_order = PackedStringArray(restored.keys())
+	_file_cache_dirty = false
+
+
+# Write a complete snapshot, then atomically replace the old cache. No verdicts, approvals or trust records.
+static func _save_file_cache(stamp: String) -> void:
+	if stamp.is_empty() or _file_cache_signature() != stamp:
+		return
+	if _file_cache_disk_path.is_empty() or _resolve_file_cache_path() != _file_cache_disk_path:
+		return
+	var order := PackedStringArray(_file_cache.keys())
+	if not _file_cache_dirty and order == _file_cache_saved_order:
+		return
+	var entries: Array = []
+	for key in order:
+		var rel := _cache_relative_path(stamp, key)
+		var entry: Variant = _file_cache[key]
+		if rel.is_empty() or not _valid_file_cache_entry(rel, key, entry):
+			_reset_file_cache(stamp)
+			return
+		entries.append({"key": key, "findings": entry["findings"]})
+	var payload := JSON.stringify({"schema": FILE_CACHE_SCHEMA, "stamp": stamp, "entries": entries})
+	var text := FILE_CACHE_MAGIC + "\n" + payload.sha256_text() + "\n" + payload
+	if text.to_utf8_buffer().size() > FILE_CACHE_MAX_DISK_BYTES:
+		return
+	if DirAccess.make_dir_recursive_absolute(_file_cache_disk_path.get_base_dir()) != OK:
+		return
+	var temp := _file_cache_disk_path + ".tmp.%d.%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var f := FileAccess.open(temp, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(text)
+	f.flush()
+	var error := f.get_error()
+	f.close()
+	if error != OK or DirAccess.rename_absolute(temp, _file_cache_disk_path) != OK:
+		DirAccess.remove_absolute(temp)
+		return
+	_file_cache_saved_order = order
+	_file_cache_dirty = false
+
+
+# Count the dictionary/key/UTF-32 overhead too, not just the raw data.
+static func _file_cache_entry_cost(key: String, rows: Array) -> int:
+	var cost := 256 + key.length() * 4
+	for f: Dictionary in rows:
+		cost += 512 + (String(f["perm"]).length() + String(f["file"]).length() + String(f["text"]).length()) * 4
+		if cost > FILE_CACHE_MAX_ENTRY_COST:
+			return cost
+	return cost
+
+
+static func _valid_file_cache_entry(rel: String, key: String, entry: Variant) -> bool:
+	if not entry is Dictionary:
+		return false
+	if not entry.get("cost") is int or not entry.get("findings") is Array:
+		return false
+	var rows: Array = entry["findings"]
+	for f in rows:
+		if not f is Dictionary or not f.get("perm") is String or not f.get("file") is String \
+				or not f.get("text") is String or not f.get("line") is int:
+			return false
+		if f["file"] != rel or int(f["line"]) < 0 or (f["perm"] != "blocked" and not PERMS.has(f["perm"])):
+			return false
+	var cost := int(entry["cost"])
+	return cost <= FILE_CACHE_MAX_ENTRY_COST and cost <= _file_cache_cost and cost == _file_cache_entry_cost(key, rows)
+
+
+static func _scan_file_cached(rel: String, bytes: PackedByteArray, findings: Array, cache_stamp: String) -> void:
+	# Even cheap/ignored file types still need the old scan path and magic checks.
+	var ext := rel.get_extension().to_lower()
+	if cache_stamp.is_empty() or rel.length() > 4096 or ext in NATIVE_EXT or ext in SKIP_EXT or ext == "pck" \
+			or (bytes.size() > MAX_SCAN_BYTES and not ext in BINARY_RES_EXT):
+		_scan_file(rel, bytes, findings)
+		return
+	# Full path matters here (lang/config files), not just the extension.
+	var key := cache_stamp + ":" + _sha(bytes) + ":" + rel
+	if _file_cache.has(key):
+		var entry: Variant = _file_cache[key]
+		if _valid_file_cache_entry(rel, key, entry):
+			# Dicts keep insertion order, so put the cache hit back at the newest end.
+			_file_cache.erase(key)
+			_file_cache[key] = entry
+			findings.append_array((entry["findings"] as Array).duplicate(true))
+			return
+		_reset_file_cache(cache_stamp)
+	var scanned: Array = []
+	_scan_file(rel, bytes, scanned)
+	findings.append_array(scanned)
+	var cost := _file_cache_entry_cost(key, scanned)
+	if cost > FILE_CACHE_MAX_ENTRY_COST:
+		return
+	while _file_cache.size() >= FILE_CACHE_MAX_ENTRIES or _file_cache_cost + cost > FILE_CACHE_MAX_COST:
+		if _file_cache.is_empty():
+			_reset_file_cache(cache_stamp)
+			break
+		var oldest: Variant = _file_cache.keys()[0]
+		var evicted: Variant = _file_cache[oldest]
+		if not evicted is Dictionary or not evicted.get("cost") is int or int(evicted["cost"]) <= 0 \
+				or int(evicted["cost"]) > _file_cache_cost:
+			_reset_file_cache(cache_stamp)
+			break
+		_file_cache_cost -= int(evicted["cost"])
+		_file_cache.erase(oldest)
+	_file_cache[key] = {"findings": scanned.duplicate(true), "cost": cost}
+	_file_cache_cost += cost
+	_file_cache_dirty = true
+
+
 static func _walk(root: String, rel: String, out: PackedStringArray) -> void:
 	var dir := DirAccess.open(root.path_join(rel))
 	if dir == null:
@@ -158,6 +463,9 @@ static func _scan_file(rel: String, bytes: PackedByteArray, findings: Array) -> 
 		return
 	if rel.get_file().to_lower() == "override.cfg":
 		return   # a classic mod's own override.cfg: Godot never uses it from here; the loader checks the scripts it lists
+	if ext in BINARY_RES_EXT:
+		_scan_binary_resource(rel, bytes, findings)
+		return
 	if ext in SKIP_EXT or bytes.size() > MAX_SCAN_BYTES:
 		return
 	if ext == "json" and rel.get_base_dir().get_file() == "lang":
@@ -169,8 +477,6 @@ static func _scan_file(rel: String, bytes: PackedByteArray, findings: Array) -> 
 			findings.append({"perm": "hidden_code", "file": rel, "line": 0, "text": "compiled script that cannot be read"})
 			return
 		text = String(d.get("source", ""))
-	elif ext in BINARY_RES_EXT:
-		text = bytes.get_string_from_ascii()   # embedded script sources show up as plain text
 	else:
 		if not _valid_utf8(bytes):
 			# Preserve ASCII signatures in binary/unknown files. Code-bearing text with an invalid
@@ -184,6 +490,32 @@ static func _scan_file(rel: String, bytes: PackedByteArray, findings: Array) -> 
 		if ext == "json":
 			text = _json_code(text)
 	_scan_code(rel, text, findings)
+
+
+# Read resource bytes, don't load objects just to decide whether they're safe.
+# Incomplete/reviewed parses still get the old raw checks within the original scan budget.
+# Incomplete ones also get a review finding.
+static func _scan_binary_resource(rel: String, bytes: PackedByteArray, findings: Array) -> void:
+	var parsed: Dictionary = preload("res://hood_modloader/security/resource_scan.gd").inspect(bytes)
+	var decoded: Variant = parsed.get("text")
+	var review: Variant = parsed.get("review")
+	var complete: bool = parsed.get("ok", false) == true and decoded is String and review is Array
+	if decoded is String and not decoded.is_empty():
+		_scan_code(rel, decoded, findings)
+	if review is Array:
+		for reason in review:
+			if reason is String and not reason.is_empty():
+				findings.append({"perm": "hidden_code", "file": rel, "line": 0, "text": reason})
+			else:
+				complete = false
+	if not complete:
+		var reason_text := String(parsed.get("reason", ""))
+		if reason_text.is_empty():
+			reason_text = "invalid inspection result"
+		findings.append({"perm": "hidden_code", "file": rel, "line": 0,
+			"text": "binary resource inspection incomplete: " + reason_text})
+	if bytes.size() <= MAX_SCAN_BYTES and (not complete or (review is Array and not review.is_empty())):
+		_scan_code(rel, bytes.get_string_from_ascii(), findings)
 
 
 ## Only identify UTF-16 with a BOM. UTF-32 has an overlapping little-endian prefix.
